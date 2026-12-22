@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.expo/
+dist/
+build/
+
+# Env & secrets — NEVER commit
+.env
+.env.local
+.env.*.local
+backend/.env
+mobile/.env
+ingestion/.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+
+# Expo / EAS
+.expo-shared/
+web-build/
+
+# Ingested PDFs (large; keep locally, track only metadata)
+ingestion/pdfs/*.pdf
+
+# Misc
+*.log
+npm-debug.log*
