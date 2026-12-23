@@ -113,11 +113,88 @@ Leave this window running. Next session we wire the phone to this backend + Gemi
 
 ---
 
+## STEP 5 — Milestone 2: Wire Gemini 🤖
+
+> Milestone 1 is verified ✅. Now: **phone → your backend → Gemini → real answer**.
+
+### 5a. Put your Gemini key in the backend (backend only!)
+
+**What:** `backend/.env` is the only place the key lives. It's git-ignored — it can never reach GitHub or your phone.
+
+```powershell
+cd backend
+Copy-Item .env.example .env
+notepad .env
+```
+
+Edit **one line only** — paste your real key from https://aistudio.google.com/apikey :
+```
+GEMINI_API_KEY=AIza...your-real-key...
+```
+Save, close Notepad. Keep `GEMINI_CHAT_MODEL=gemini-3.5-flash-lite` as-is.
+
+**✅ Verify:** In the backend PowerShell window (the one with `npm run dev` running), press `Ctrl + C` to stop it, then:
+```powershell
+npm run dev
+```
+It should restart **without** errors. (The key is loaded at startup via dotenv.)
+
+### 5b. Tell your phone where the backend lives
+
+**What:** The phone needs your laptop's Wi-Fi IP address. `EXPO_PUBLIC_` means Expo bundles this value into the app — no secrets allowed in here, only the URL.
+
+```powershell
+# In a NEW PowerShell, find your laptop's LAN IP:
+ipconfig | findstr /i "IPv4"
+```
+Note the IPv4 like `192.168.1.10` (yours may differ).
+
+```powershell
+cd mobile
+Copy-Item .env.example .env
+notepad .env
+```
+Set (replace the IP with **yours**):
+```
+EXPO_PUBLIC_API_URL=http://192.168.1.10:3000
+```
+
+**✅ Verify:** Restart the Expo dev server — `Ctrl + C` then `npx expo start`. (Expo inlines `.env` values at bundle time; changes need a restart + phone reload.)
+
+### 5c. Windows Firewall — allow the phone in (common failure!)
+
+First phone connection attempt will likely trigger a **Windows Security Alert** popup for "Node.js" → check **Private networks** → click **Allow access**.
+
+If you missed the popup:
+```powershell
+New-NetFirewallRule -DisplayName "Curio Backend Port 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+```
+(Needs an **Administrator** PowerShell.)
+
+### 5d. Test from laptop first (before the phone)
+
+With the backend running, in any PowerShell:
+```powershell
+curl.exe -Method POST -Uri http://localhost:3000/api/chat -ContentType "application/json" -Body '{"message":"Why did ancient civilisations develop near rivers?","history":[]}'
+```
+
+**Expected output:** `{"answer":"Ancient civilisations...","sources":[],"status":"answered"}` — a REAL Gemini answer, not the old stub text.
+
+**✅ Milestone 2 PASSED when:**
+- [ ] curl returns a real Gemini answer
+- [ ] Phone (Expo Go, same Wi-Fi) sends a question and shows a real answer
+- [ ] The mock "Backend not connected yet" text is gone
+- [ ] A follow-up like "Why did they do that?" gets a relevant answer (history works)
+
+> **Troubleshooting:** "couldn't reach the backend" on phone = wrong IP or firewall (5b/5c). `server_config` error = key missing (5a). `gemini_error` = check key validity or `GEMINI_CHAT_MODEL` spelling.
+
+---
+
 ## What to report back to me
 
-After Step 3, tell me:
-1. Did the app open on your phone? (yes/no + screenshot if possible)
-2. Did tapping a starter chip work?
+After Step 5, tell me:
+1. Did curl return a real answer? (paste first line)
+2. Did the phone show a real answer?
 3. Any error messages? (copy the exact text)
 
-Then we proceed to **Milestone 2: Gemini wiring** — I'll give you the exact `.env` setup + code changes.
+Then we proceed to **Milestone 3: Grounded RAG** — Supabase + the Class 10 History (*Nationalism in India*) ingestion.

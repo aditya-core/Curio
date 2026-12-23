@@ -1,0 +1,97 @@
+/**
+ * RootNavigator — app shell: Drawer (sidebar history) → Bottom tabs
+ * (Chat · Explore · Library · Profile).
+ */
+import { Ionicons } from '@expo/vector-icons';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createDrawerNavigator } from '@react-navigation/drawer';
+import { DefaultTheme, NavigationContainer, type Theme as NavTheme } from '@react-navigation/native';
+import { Sidebar } from '../components/Sidebar';
+import { ChatScreen } from '../screens/ChatScreen';
+import { ExploreScreen } from '../screens/ExploreScreen';
+import { LibraryScreen } from '../screens/LibraryScreen';
+import { ProfileScreen } from '../screens/ProfileScreen';
+import { useTheme } from '../theme/ThemeProvider';
+import { fontFamilies } from '../theme/tokens';
+
+type IconName = keyof typeof Ionicons.glyphMap;
+
+const Tab = createBottomTabNavigator();
+const Drawer = createDrawerNavigator();
+
+function MainTabs() {
+  const theme = useTheme();
+  const { colors } = theme;
+
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarHideOnKeyboard: true,
+        tabBarActiveTintColor: colors.tabBarActive,
+        tabBarInactiveTintColor: colors.textTertiary,
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          height: 62,
+          paddingTop: 6,
+        },
+        tabBarLabelStyle: {
+          fontFamily: fontFamilies.medium,
+          fontSize: 11,
+          marginBottom: 8,
+        },
+        tabBarIcon: ({ color, focused }) => {
+          const map: Record<string, IconName> = {
+            ChatTab: focused ? 'chatbubble' : 'chatbubble-outline',
+            ExploreTab: focused ? 'compass' : 'compass-outline',
+            LibraryTab: focused ? 'folder' : 'folder-outline',
+            ProfileTab: focused ? 'person' : 'person-outline',
+          };
+          return <Ionicons name={map[route.name]} size={21} color={color} />;
+        },
+      })}
+    >
+      <Tab.Screen name="ChatTab" component={ChatScreen} options={{ title: 'Chat' }} />
+      <Tab.Screen name="ExploreTab" component={ExploreScreen} options={{ title: 'Explore' }} />
+      <Tab.Screen name="LibraryTab" component={LibraryScreen} options={{ title: 'Library' }} />
+      <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ title: 'Profile' }} />
+    </Tab.Navigator>
+  );
+}
+
+export function RootNavigator() {
+  const theme = useTheme();
+  const { colors } = theme;
+
+  const navTheme: NavTheme = {
+    ...DefaultTheme,
+    dark: theme.mode === 'dark',
+    colors: {
+      ...DefaultTheme.colors,
+      primary: colors.accent,
+      background: colors.background,
+      card: colors.surface,
+      text: colors.textPrimary,
+      border: colors.border,
+      notification: colors.accent,
+    },
+  };
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <Drawer.Navigator
+        drawerContent={(props) => <Sidebar {...props} />}
+        screenOptions={{
+          headerShown: false,
+          drawerType: 'front',
+          drawerStyle: { width: 320, backgroundColor: colors.surface },
+          overlayColor: colors.overlay,
+          swipeEdgeWidth: 60,
+        }}
+      >
+        <Drawer.Screen name="Main" component={MainTabs} />
+      </Drawer.Navigator>
+    </NavigationContainer>
+  );
+}
