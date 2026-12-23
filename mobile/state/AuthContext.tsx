@@ -12,7 +12,6 @@
  * Google login is being configured (docs/AUTH-SETUP.md).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -23,20 +22,23 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
 
-WebBrowser.maybeCompleteAuthSession();
-
 /**
  * Poll the backend's login relay for the one-time PKCE code (see signInWithGoogle).
- * Returns null on timeout. The code alone is worthless: exchanging it requires
- * the code_verifier that only this app instance created (PKCE).
+ * Returns null on timeout/cancel. The code alone is worthless: exchanging it
+ * requires the code_verifier that only this app instance created (PKCE).
  */
-async function waitForLoginCode(apiBase: string, timeoutMs: number): Promise<string | null> {
+async function waitForLoginCode(
+  apiBase: string,
+  timeoutMs: number,
+  wasBrowserClosed: () => boolean,
+): Promise<string | null> {
   const startedAt = Date.now();
+  let closedAt: number | null = null;
   while (Date.now() - startedAt < timeoutMs) {
     await new Promise((r) => setTimeout(r, 2000));
     try {
@@ -48,22 +50,14 @@ async function waitForLoginCode(apiBase: string, timeoutMs: number): Promise<str
     } catch {
       // transient network hiccup — keep polling
     }
+    // If the user closed the browser tab and no code shows up shortly after,
+    // they cancelled — don't keep them staring at a spinner for minutes.
+    if (wasBrowserClosed()) {
+      if (closedAt === null) closedAt = Date.now();
+      else if (Date.now() - closedAt > 6000) return null;
+    }
   }
   return null;
-}
-
-/**
- * TEMP DEBUG (remove once phone login works): show a native alert and wait for
- * OK. Terminal console.logs only appear on the laptop — if the login flow dies
- * on the phone, the person holding the phone sees "nothing is happening".
- * These popups make every step visible ON the phone screen.
- */
-function alertStep(title: string, message: string): Promise<void> {
-  return new Promise((resolve) => {
-    Alert.alert(title, message, [{ text: 'OK', onPress: () => resolve() }], {
-      cancelable: false,
-    });
-  });
 }
 
 export interface Profile {
@@ -166,10 +160,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession?.user) {
-        // Profile row may be created by the DB trigger moments after signup —
+        // Defer the profile fetch one tick: supabase-js invokes this callback
+        // while it is still processing the auth event, and updating state
+        // synchronously from inside it can trigger React warnings. The profile
+        // row may also be created by the DB trigger moments after signup, so
         // fetch now and once more shortly after, in case the trigger is racing.
-        fetchProfile(newSession.user.id);
-        setTimeout(() => fetchProfile(newSession.user.id), 1500);
+        const userId = newSession.user.id;
+        setTimeout(() => {
+          void fetchProfile(userId);
+          setTimeout(() => void fetchProfile(userId), 1500);
+        }, 0);
       } else {
         setProfile(null);
       }
@@ -192,14 +192,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /**
    * HOW THIS LOGIN WORKS (and why it cannot hang):
    *
-   * The old flow depended on the OS handing the OAuth redirect back into the
-   * app via a deep link (curio:// / exp://). On some devices that handoff
-   * never happens, so the browser spun forever — no code can fix a missing
-   * deep-link handler inside an already-built app.
+   * The classic mobile OAuth flow depends on the OS handing the redirect back
+   * into the app via a deep link (curio:// / exp://). On some devices that
+   * handoff never happens — the browser spins forever, and no JavaScript can
+   * repair a missing deep-link handler inside an already-built app.
    *
-   * New flow — plain http only:
+   * This flow uses plain http only:
    *  1. The app asks Supabase for a Google sign-in URL with redirectTo set to
-   *     OUR BACKEND: http://<laptop-ip>:3000/auth/return.
+   *     OUR BACKEND: http://<backend-ip>:3000/auth/return.
    *  2. The browser opens; the user completes Google login; Supabase redirects
    *     the browser to that plain http page — every browser can open it.
    *  3. The backend shows "✅ You are signed in" and stores the one-time code.
@@ -217,12 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }
     const redirectTo = `${apiBase}/auth/return`;
-
-    // TEMP DEBUG: one informative popup so failures can be reported precisely.
-    await alertStep(
-      'DEBUG',
-      `Environment: ${Constants.executionEnvironment}\nLogin relay: ${redirectTo}\n\nNext the Google page opens. After you finish, the browser shows "You are signed in" — then come back to the app.`,
-    );
+    console.log('LOGIN RELAY >>>', redirectTo);
 
     // Clear any stale one-time code from a previous attempt.
     try {
@@ -241,13 +236,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
 
     // Open the browser WITHOUT waiting on a deep link back — that handoff is
-    // exactly what this device cannot do. The result arrives via the relay.
-    WebBrowser.openBrowserAsync(data.url).catch(() => {});
+    // exactly what some devices cannot do. The result arrives via the relay.
+    let browserClosed = false;
+    WebBrowser.openBrowserAsync(data.url)
+      .then(() => {
+        browserClosed = true;
+      })
+      .catch(() => {
+        browserClosed = true;
+      });
 
-    const code = await waitForLoginCode(apiBase, 180_000);
+    const code = await waitForLoginCode(apiBase, 180_000, () => browserClosed);
     WebBrowser.dismissBrowser().catch(() => {});
 
-    if (!code) throw new Error('Login timed out or was cancelled — please try again.');
+    if (!code) throw new Error('Login was cancelled or timed out — please try again.');
 
     const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
     if (exchangeError) throw exchangeError;
