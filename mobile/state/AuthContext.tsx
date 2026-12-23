@@ -24,7 +24,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
@@ -54,6 +54,20 @@ function computeRedirectUri(): string {
 
   // Standalone APK (M7): use the app's own scheme.
   return makeRedirectUri({ scheme: 'curio' });
+}
+
+/**
+ * TEMP DEBUG (remove once phone login works): show a native alert and wait for
+ * OK. Terminal console.logs only appear on the laptop — if the login flow dies
+ * on the phone, the person holding the phone sees "nothing is happening".
+ * These popups make every step visible ON the phone screen.
+ */
+function alertStep(title: string, message: string): Promise<void> {
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [{ text: 'OK', onPress: () => resolve() }], {
+      cancelable: false,
+    });
+  });
 }
 
 export interface Profile {
@@ -194,6 +208,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    // TEMP DEBUG: step 1 — prove the button handler runs, and show WHERE we are.
+    await alertStep(
+      'DEBUG 1/3',
+      `Login button tapped.\n\nRedirect URI:\n${redirectTo}\n\nEnvironment: ${Constants.executionEnvironment}`,
+    );
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo, skipBrowserRedirect: true },
@@ -201,8 +221,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
 
+    // TEMP DEBUG: step 2 — the browser is about to open.
+    await alertStep('DEBUG 2/3', 'Opening the Google sign-in browser now…');
+
     const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-    if (result.type !== 'success') return; // user cancelled — not an error
+
+    // TEMP DEBUG: step 3 — what the browser handed back to the app.
+    await alertStep(
+      'DEBUG 3/3',
+      `Browser finished.\nResult type: ${result.type}${
+        result.type === 'success' ? `\n\nReturned URL:\n${result.url}` : ''
+      }`,
+    );
+
+    // NOTE: this used to be a silent `return` — a dismissed/failed redirect made
+    // the app do nothing at all, with zero feedback. That was the "nothing is
+    // happening" black hole. Now it always surfaces.
+    if (result.type !== 'success') {
+      throw new Error(
+        `Sign-in browser ended with "${result.type}" — the redirect back into the app did not complete. Redirect URI was: ${redirectTo}`,
+      );
+    }
 
     // Tokens arrive in the URL fragment: ...#access_token=...&refresh_token=...
     const fragment = result.url.includes('#')
