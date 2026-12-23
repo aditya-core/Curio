@@ -12,6 +12,7 @@
  * Google login is being configured (docs/AUTH-SETUP.md).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -29,6 +30,31 @@ import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
 
 WebBrowser.maybeCompleteAuthSession();
+
+/**
+ * Build the OAuth redirect URI.
+ *
+ * THE DEEP-LINK BUG THIS SOLVES: app.json defines "scheme": "curio" (needed for
+ * the future standalone APK). Because of that, makeRedirectUri() can return
+ * "curio://" — but Expo Go can only open exp:// links, so after a successful
+ * Google login the phone's browser hangs forever trying to open "curio://".
+ *
+ * Instead of guessing the environment with deprecated APIs (appOwnership is
+ * deprecated in SDK 58 and can return null), derive the exp:// URI directly
+ * from the Metro dev server that loaded this bundle.
+ */
+function computeRedirectUri(): string {
+  // Expo Go sets expoConfig.hostUri to the Metro dev server, e.g. '192.168.1.10:8081'.
+  const hostUri = Constants.expoConfig?.hostUri?.split('?')[0];
+  if (hostUri) return `exp://${hostUri}`;
+
+  // Fallback: Expo Go's linkingUri, e.g. 'exp://192.168.1.10:8081/--/'.
+  const linkingUri = Constants.linkingUri ?? '';
+  if (/^exps?:\/\//.test(linkingUri)) return linkingUri.replace(/\/--($|\/.*$)/, '');
+
+  // Standalone APK (M7): use the app's own scheme.
+  return makeRedirectUri({ scheme: 'curio' });
+}
 
 export interface Profile {
   id: string;
@@ -156,9 +182,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured yet — see docs/AUTH-SETUP.md');
 
-    // In Expo Go this resolves to exp://192.168.x.x:8081 — that URL must be
-    // allowed in Supabase → Authentication → URL Configuration (see setup doc).
-    const redirectTo = makeRedirectUri();
+    const redirectTo = computeRedirectUri();
+    console.log('REDIRECT URI EXACT >>>', redirectTo);
+    console.log(
+      'ENV DEBUG >>>',
+      JSON.stringify({
+        executionEnvironment: Constants.executionEnvironment,
+        appOwnership: Constants.appOwnership,
+        hostUri: Constants.expoConfig?.hostUri,
+        linkingUri: Constants.linkingUri,
+      }),
+    );
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
