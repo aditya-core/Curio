@@ -13,7 +13,6 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -24,7 +23,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
@@ -32,45 +31,25 @@ import { useSettings } from './SettingsContext';
 WebBrowser.maybeCompleteAuthSession();
 
 /**
- * Build the OAuth redirect URI — environment-aware.
- *
- * Three different worlds must all work:
- *  - WEB BROWSER (the app running as a website in Chrome — how the project is
- *    being tested right now): the redirect MUST be a real http(s) URL — the
- *    page's own origin. makeRedirectUri() produces https://… here, which a
- *    plain-http dev server can never serve, so we use window.location.origin
- *    directly. The origin (e.g. http://localhost:8081, http://192.168.x.x:8081)
- *    must be listed in Supabase → Authentication → URL Configuration.
- *  - Expo Go ('storeClient'): the app can ONLY receive exp:// links. Derive the
- *    URI from the Metro dev server that loaded this bundle.
- *  - An installed/built app ('bare' or 'standalone' — e.g. the future APK):
- *    receives deep links on its OWN scheme (curio://, from app.json).
- *
- * DEVICE EVIDENCE THAT PINNED THIS DOWN: the runtime reported
- * {executionEnvironment: 'bare', appOwnership: null} — Expo's WEB constants
- * module (ExponentConstants.web.js) is the ONLY code path that returns exactly
- * that pair. The "app" was Chrome running the web bundle, all along.
+ * Poll the backend's login relay for the one-time PKCE code (see signInWithGoogle).
+ * Returns null on timeout. The code alone is worthless: exchanging it requires
+ * the code_verifier that only this app instance created (PKCE).
  */
-function computeRedirectUri(): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    return window.location.origin;
+async function waitForLoginCode(apiBase: string, timeoutMs: number): Promise<string | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const res = await fetch(`${apiBase}/auth/last-code`);
+      if (res.ok) {
+        const body = (await res.json()) as { code?: string | null };
+        if (body.code) return body.code;
+      }
+    } catch {
+      // transient network hiccup — keep polling
+    }
   }
-
-  const env = Constants.executionEnvironment;
-
-  // Expo Go / expo-dev-client: only exp:// links come back into the app.
-  if (env === 'storeClient') {
-    // Expo Go sets expoConfig.hostUri to the Metro dev server, e.g. '192.168.1.10:8081'.
-    const hostUri = Constants.expoConfig?.hostUri?.split('?')[0];
-    if (hostUri) return `exp://${hostUri}`;
-
-    // Fallback: Expo Go's linkingUri, e.g. 'exp://192.168.1.10:8081/--/'.
-    const linkingUri = Constants.linkingUri ?? '';
-    if (/^exps?:\/\//.test(linkingUri)) return linkingUri.replace(/\/--($|\/.*$)/, '');
-  }
-
-  // Bare / standalone builds: use the app's own registered scheme.
-  return makeRedirectUri({ scheme: 'curio' });
+  return null;
 }
 
 /**
@@ -208,28 +187,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchProfile]);
 
-  /* ---------- Google sign-in ---------- */
+  /* ---------- Google sign-in (PKCE login relay — no deep links) ---------- */
 
+  /**
+   * HOW THIS LOGIN WORKS (and why it cannot hang):
+   *
+   * The old flow depended on the OS handing the OAuth redirect back into the
+   * app via a deep link (curio:// / exp://). On some devices that handoff
+   * never happens, so the browser spun forever — no code can fix a missing
+   * deep-link handler inside an already-built app.
+   *
+   * New flow — plain http only:
+   *  1. The app asks Supabase for a Google sign-in URL with redirectTo set to
+   *     OUR BACKEND: http://<laptop-ip>:3000/auth/return.
+   *  2. The browser opens; the user completes Google login; Supabase redirects
+   *     the browser to that plain http page — every browser can open it.
+   *  3. The backend shows "✅ You are signed in" and stores the one-time code.
+   *  4. The app polls the backend, picks the code up, and exchanges it for a
+   *     session (PKCE: the code is useless without the code_verifier that only
+   *     this app instance holds — see backend/src/index.ts).
+   */
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured yet — see docs/AUTH-SETUP.md');
 
-    const redirectTo = computeRedirectUri();
-    console.log('REDIRECT URI EXACT >>>', redirectTo);
-    console.log(
-      'ENV DEBUG >>>',
-      JSON.stringify({
-        executionEnvironment: Constants.executionEnvironment,
-        appOwnership: Constants.appOwnership,
-        hostUri: Constants.expoConfig?.hostUri,
-        linkingUri: Constants.linkingUri,
-      }),
+    const apiBase = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+    if (!apiBase) {
+      throw new Error(
+        'EXPO_PUBLIC_API_URL is not set in mobile/.env — add your laptop backend address, e.g. http://192.168.29.237:3000, then restart with npx expo start -c',
+      );
+    }
+    const redirectTo = `${apiBase}/auth/return`;
+
+    // TEMP DEBUG: one informative popup so failures can be reported precisely.
+    await alertStep(
+      'DEBUG',
+      `Environment: ${Constants.executionEnvironment}\nLogin relay: ${redirectTo}\n\nNext the Google page opens. After you finish, the browser shows "You are signed in" — then come back to the app.`,
     );
 
-    // TEMP DEBUG: step 1 — prove the button handler runs, and show WHERE we are.
-    await alertStep(
-      'DEBUG 1/3',
-      `Login button tapped.\n\nRedirect URI:\n${redirectTo}\n\nEnvironment: ${Constants.executionEnvironment}`,
-    );
+    // Clear any stale one-time code from a previous attempt.
+    try {
+      await fetch(`${apiBase}/auth/reset`);
+    } catch {
+      throw new Error(
+        `Cannot reach the Curio backend at ${apiBase}. Is "npm run dev" running in the backend folder — and does the IP in mobile/.env match your laptop's current Wi-Fi IP?`,
+      );
+    }
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -238,41 +240,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
 
-    // TEMP DEBUG: step 2 — the browser is about to open.
-    await alertStep('DEBUG 2/3', 'Opening the Google sign-in browser now…');
+    // Open the browser WITHOUT waiting on a deep link back — that handoff is
+    // exactly what this device cannot do. The result arrives via the relay.
+    WebBrowser.openBrowserAsync(data.url).catch(() => {});
 
-    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    const code = await waitForLoginCode(apiBase, 180_000);
+    WebBrowser.dismissBrowser().catch(() => {});
 
-    // TEMP DEBUG: step 3 — what the browser handed back to the app.
-    await alertStep(
-      'DEBUG 3/3',
-      `Browser finished.\nResult type: ${result.type}${
-        result.type === 'success' ? `\n\nReturned URL:\n${result.url}` : ''
-      }`,
-    );
+    if (!code) throw new Error('Login timed out or was cancelled — please try again.');
 
-    // NOTE: this used to be a silent `return` — a dismissed/failed redirect made
-    // the app do nothing at all, with zero feedback. That was the "nothing is
-    // happening" black hole. Now it always surfaces.
-    if (result.type !== 'success') {
-      throw new Error(
-        `Sign-in browser ended with "${result.type}" — the redirect back into the app did not complete. Redirect URI was: ${redirectTo}`,
-      );
-    }
-
-    // Tokens arrive in the URL fragment: ...#access_token=...&refresh_token=...
-    const fragment = result.url.includes('#')
-      ? result.url.split('#')[1]
-      : (result.url.split('?')[1] ?? '');
-    const params = new URLSearchParams(fragment);
-    const access_token = params.get('access_token');
-    const refresh_token = params.get('refresh_token');
-    const oauthError = params.get('error_description') ?? params.get('error');
-    if (oauthError) throw new Error(oauthError);
-    if (!access_token || !refresh_token) throw new Error('Sign-in redirect did not return a session');
-
-    await supabase.auth.setSession({ access_token, refresh_token });
-    // onAuthStateChange above takes it from here.
+    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+    if (exchangeError) throw exchangeError;
+    // onAuthStateChange above takes it from here → profile load → onboarding.
   }, []);
 
   /* ---------- demo mode ---------- */

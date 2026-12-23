@@ -32,6 +32,11 @@ export const supabase = isSupabaseConfigured()
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,       // no browser URL in native apps
+        // PKCE: the OAuth flow returns a one-time ?code= (query parameter)
+        // instead of tokens in the URL fragment. This is what lets the login
+        // relay work (see backend/src/index.ts /auth/return) — and it is the
+        // recommended, more secure flow for native apps.
+        flowType: 'pkce',
       },
     })
   : null;
