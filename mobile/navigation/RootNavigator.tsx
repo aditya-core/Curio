@@ -1,16 +1,21 @@
 /**
- * RootNavigator — app shell: Drawer (sidebar history) → Bottom tabs
- * (Chat · Explore · Library · Profile).
+ * RootNavigator — app shell with the AUTH GATE:
+ *   no session      → LoginScreen (first-time users land HERE, never in chat)
+ *   session, new    → OnboardingScreen (4 personalisation questions)
+ *   session, ready  → main app (Drawer → Bottom tabs: Chat · Explore · Library · Profile)
  */
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createDrawerNavigator } from '@react-navigation/drawer';
 import { DefaultTheme, NavigationContainer, type Theme as NavTheme } from '@react-navigation/native';
 import { Sidebar } from '../components/Sidebar';
+import { LoginScreen } from '../screens/LoginScreen';
+import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { useAuth } from '../state/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { fontFamilies } from '../theme/tokens';
 
@@ -60,9 +65,30 @@ function MainTabs() {
   );
 }
 
+function MainApp() {
+  const theme = useTheme();
+  const { colors } = theme;
+
+  return (
+    <Drawer.Navigator
+      drawerContent={(props) => <Sidebar {...props} />}
+      screenOptions={{
+        headerShown: false,
+        drawerType: 'front',
+        drawerStyle: { width: 320, backgroundColor: colors.surface },
+        overlayColor: colors.overlay,
+        swipeEdgeWidth: 60,
+      }}
+    >
+      <Drawer.Screen name="Main" component={MainTabs} />
+    </Drawer.Navigator>
+  );
+}
+
 export function RootNavigator() {
   const theme = useTheme();
   const { colors } = theme;
+  const { signedIn, profile } = useAuth();
 
   const navTheme: NavTheme = {
     ...DefaultTheme,
@@ -78,20 +104,14 @@ export function RootNavigator() {
     },
   };
 
-  return (
-    <NavigationContainer theme={navTheme}>
-      <Drawer.Navigator
-        drawerContent={(props) => <Sidebar {...props} />}
-        screenOptions={{
-          headerShown: false,
-          drawerType: 'front',
-          drawerStyle: { width: 320, backgroundColor: colors.surface },
-          overlayColor: colors.overlay,
-          swipeEdgeWidth: 60,
-        }}
-      >
-        <Drawer.Screen name="Main" component={MainTabs} />
-      </Drawer.Navigator>
-    </NavigationContainer>
+  // The auth gate: this one conditional implements "login page first".
+  const content = !signedIn ? (
+    <LoginScreen />
+  ) : !profile?.onboarded ? (
+    <OnboardingScreen />
+  ) : (
+    <MainApp />
   );
+
+  return <NavigationContainer theme={navTheme}>{content}</NavigationContainer>;
 }

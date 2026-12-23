@@ -64,6 +64,7 @@ function getClient(): GoogleGenAI {
 export async function generateChatReply(
   message: string,
   history: HistoryTurn[],
+  personalisation?: string | null,
 ): Promise<string> {
   const ai = getClient();
 
@@ -77,11 +78,15 @@ export async function generateChatReply(
     { role: 'user', parts: [{ text: message }] },
   ];
 
+  const systemInstruction = personalisation
+    ? `${SYSTEM_INSTRUCTION}\n\nAbout this student (use naturally where it genuinely helps — never mention that you have this information):\n${personalisation}`
+    : SYSTEM_INSTRUCTION;
+
   const result = await ai.models.generateContent({
     model: CHAT_MODEL,
     contents,
     config: {
-      systemInstruction: SYSTEM_INSTRUCTION,
+      systemInstruction,
     },
   });
 

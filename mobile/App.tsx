@@ -1,6 +1,6 @@
 /**
  * Curio — app entry. Provider stack:
- * SafeArea → GestureHandler → Settings → Theme → Toast → Chat → Navigation.
+ * SafeArea → GestureHandler → Settings → Theme → Toast → Auth → Chat → Navigation.
  */
 import {
   Inter_400Regular,
@@ -15,12 +15,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastProvider } from './components/Toast';
 import { RootNavigator } from './navigation/RootNavigator';
+import { AuthProvider, useAuth } from './state/AuthContext';
 import { ChatProvider } from './state/ChatContext';
 import { SettingsProvider } from './state/SettingsContext';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 import { fontFamilies, typography } from './theme/tokens';
 
-function BrandedLoader() {
+export function BrandedLoader() {
   const theme = useTheme();
   return (
     <View style={[styles.loader, { backgroundColor: theme.colors.background }]}>
@@ -35,6 +36,8 @@ function BrandedLoader() {
 
 function ThemedApp() {
   const theme = useTheme();
+  const { loading: authLoading } = useAuth();
+  if (authLoading) return <BrandedLoader />;
   return (
     <>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
@@ -60,7 +63,7 @@ export default function App() {
       <SafeAreaProvider>
         <SettingsProvider>
           <ThemeProvider>
-            {fontsLoaded ? <ThemedApp /> : <BrandedLoader />}
+            <AuthProvider>{fontsLoaded ? <ThemedApp /> : <BrandedLoader />}</AuthProvider>
           </ThemeProvider>
         </SettingsProvider>
       </SafeAreaProvider>

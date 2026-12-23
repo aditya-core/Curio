@@ -22,7 +22,12 @@ export function isBackendConfigured(): boolean {
   return API_BASE_URL.length > 0;
 }
 
-export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
+/**
+ * Send a chat message to the backend.
+ * `accessToken` (Supabase JWT) is attached as Authorization: Bearer — the
+ * backend verifies it and uses the user's profile to personalise the answer.
+ */
+export async function sendChatMessage(req: ChatRequest, accessToken?: string | null): Promise<ChatResponse> {
   if (!isBackendConfigured()) {
     // Milestone 1/2 mock — replaced by real backend once EXPO_PUBLIC_API_URL is set.
     // Shaped to exercise the full response design: formatting + source cards.
@@ -39,9 +44,12 @@ export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
     };
   }
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
   const res = await fetch(`${API_BASE_URL}/api/chat`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(req),
   });
 

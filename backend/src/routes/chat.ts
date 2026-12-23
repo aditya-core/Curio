@@ -10,6 +10,7 @@
  */
 import { Router } from 'express';
 import { ConfigError, generateChatReply, type HistoryTurn } from '../services/gemini.js';
+import { getPersonalisationFromToken } from '../services/supabaseAdmin.js';
 
 export const chatRouter = Router();
 
@@ -39,7 +40,13 @@ chatRouter.post('/api/chat', async (req, res) => {
   }
 
   try {
-    const answer = await generateChatReply(message.trim(), safeHistory);
+    // Personalisation is best-effort: valid Supabase JWT → profile-based context.
+    // No token / no Supabase config → plain un-personalised answer. Never fails chat.
+    const personalisation = await getPersonalisationFromToken(
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+    ).catch(() => null);
+
+    const answer = await generateChatReply(message.trim(), safeHistory, personalisation);
     return res.json({ answer, sources: [], status: 'answered' });
   } catch (err) {
     if (err instanceof ConfigError) {
