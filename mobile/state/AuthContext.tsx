@@ -13,6 +13,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { makeRedirectUri } from 'expo-auth-session';
+import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -23,12 +24,36 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
+// import { AppState } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
 
 WebBrowser.maybeCompleteAuthSession();
+
+/**
+ * Build the OAuth redirect URI — environment-aware.
+ * - WEB BROWSER (the app running as a website in Chrome): redirect back to the
+ *   page's own origin. That origin must be listed in Supabase → URL Configuration.
+ * - Expo Go ('storeClient'): only exp:// links come back into the app.
+ * - Installed/built app ('bare'/'standalone'): its own scheme, curio://.
+ */
+function computeRedirectUri(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return window.location.origin;
+  }
+
+  const linkingUri = Constants.linkingUri ?? '';
+  const isExpoGo =
+    Constants.appOwnership === 'expo' || /^exps?:\/\//i.test(linkingUri);
+
+  if (isExpoGo) {
+    return makeRedirectUri({ path: 'auth/callback' });
+  }
+
+  return makeRedirectUri({ scheme: 'curio', path: 'auth/callback' });
+}
 
 export interface Profile {
   id: string;
@@ -132,8 +157,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (newSession?.user) {
         // Profile row may be created by the DB trigger moments after signup —
         // fetch now and once more shortly after, in case the trigger is racing.
-        fetchProfile(newSession.user.id);
-        setTimeout(() => fetchProfile(newSession.user.id), 1500);
+        const userId = newSession.user.id;
+        setTimeout(() => {
+          void fetchProfile(userId);
+          setTimeout(() => void fetchProfile(userId), 1500);
+        }, 0);
       } else {
         setProfile(null);
       }
@@ -156,10 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured yet — see docs/AUTH-SETUP.md');
 
-    // In Expo Go this resolves to exp://192.168.x.x:8081 — that URL must be
-    // allowed in Supabase → Authentication → URL Configuration (see setup doc).
-    const redirectTo = makeRedirectUri();
-
+    const redirectTo = computeRedirectUri();
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo, skipBrowserRedirect: true },
@@ -167,22 +192,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
 
-    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-    if (result.type !== 'success') return; // user cancelled — not an error
+    let resolveRedirect: (url: string) => void = () => {};
+    const redirectPromise = new Promise<string>((resolve) => {
+      resolveRedirect = resolve;
+    });
+    const linkingSubscription =
+      Platform.OS === 'web'
+        ? null
+        : Linking.addEventListener('url', ({ url }) => {
+            if (url.startsWith(redirectTo)) resolveRedirect(url);
+          });
 
-    // Tokens arrive in the URL fragment: ...#access_token=...&refresh_token=...
-    const fragment = result.url.includes('#')
-      ? result.url.split('#')[1]
-      : (result.url.split('?')[1] ?? '');
-    const params = new URLSearchParams(fragment);
-    const access_token = params.get('access_token');
-    const refresh_token = params.get('refresh_token');
-    const oauthError = params.get('error_description') ?? params.get('error');
+    let callbackUrl: string | null = null;
+    try {
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      if (result.type === 'success') {
+        callbackUrl = result.url;
+      } else if (result.type === 'dismiss' && Platform.OS !== 'web') {
+        const initialUrl = await Linking.getInitialURL();
+        if (initialUrl?.startsWith(redirectTo)) {
+          callbackUrl = initialUrl;
+        } else {
+          callbackUrl = await Promise.race([
+            redirectPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+          ]);
+        }
+      } else {
+        throw new Error(
+          `Sign-in browser ended with "${result.type}" — the redirect back into the app did not complete. Redirect URI was: ${redirectTo}`,
+        );
+      }
+    } finally {
+      linkingSubscription?.remove();
+    }
+
+    if (!callbackUrl) {
+      throw new Error(
+        `Google sign-in closed without returning to the app. Check that this exact redirect URI is allowed in Supabase: ${redirectTo}`,
+      );
+    }
+
+    const [urlWithoutFragment, fragment = ''] = callbackUrl.split('#', 2);
+    const query = urlWithoutFragment.split('?')[1] ?? '';
+    const queryParams = new URLSearchParams(query);
+    const fragmentParams = new URLSearchParams(fragment);
+    const oauthError =
+      queryParams.get('error_description') ??
+      fragmentParams.get('error_description') ??
+      queryParams.get('error') ??
+      fragmentParams.get('error');
     if (oauthError) throw new Error(oauthError);
-    if (!access_token || !refresh_token) throw new Error('Sign-in redirect did not return a session');
 
-    await supabase.auth.setSession({ access_token, refresh_token });
-    // onAuthStateChange above takes it from here.
+    const code = queryParams.get('code');
+    if (code) {
+      const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+      if (exchangeError) throw exchangeError;
+      return;
+    }
+
+    const access_token = fragmentParams.get('access_token') ?? queryParams.get('access_token');
+    const refresh_token = fragmentParams.get('refresh_token') ?? queryParams.get('refresh_token');
+    if (!access_token || !refresh_token) {
+      throw new Error('Sign-in redirect did not return an authorization code or session');
+    }
+
+    const { error: sessionError } = await supabase.auth.setSession({ access_token, refresh_token });
+    if (sessionError) throw sessionError;
   }, []);
 
   /* ---------- demo mode ---------- */
