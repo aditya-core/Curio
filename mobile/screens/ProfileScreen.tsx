@@ -10,6 +10,7 @@ import type { DrawerNavigationProp } from '@react-navigation/drawer';
 import { useNavigation } from '@react-navigation/native';
 import { Avatar, Card, Chip, Row, ScreenHeader, SectionTitle } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../state/AuthContext';
 import { useChat } from '../state/ChatContext';
 import { STUDY_MODES, useSettings } from '../state/SettingsContext';
 import { useTheme } from '../theme/ThemeProvider';
@@ -21,6 +22,7 @@ export function ProfileScreen() {
   const toast = useToast();
   const settings = useSettings();
   const { clearAll } = useChat();
+  const { profile, demoMode, signOut } = useAuth();
   const { colors } = theme;
 
   const [instructionsOpen, setInstructionsOpen] = useState(false);
@@ -28,6 +30,21 @@ export function ProfileScreen() {
 
   const themeLabel = settings.themeMode === 'system' ? 'System' : settings.themeMode === 'dark' ? 'Dark' : 'Light';
   const modeLabel = STUDY_MODES.find((m) => m.key === settings.defaultMode)?.name ?? 'Quick Answer';
+  const displayName = profile?.full_name ?? 'Curio Learner';
+  const classLabel = profile?.class_level ? `Class ${profile.class_level}` : null;
+
+  const confirmSignOut = () =>
+    Alert.alert('Sign out', 'You can sign back in any time with Google.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: async () => {
+          await signOut();
+          toast('Signed out');
+        },
+      },
+    ]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -35,21 +52,30 @@ export function ProfileScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xxxl * 2 }}>
         {/* Account */}
         <View style={styles.profileRow}>
-          <Avatar name="Curio Learner" size={56} />
+          <Avatar name={displayName} size={56} />
           <View style={{ marginLeft: spacing.lg, flex: 1 }}>
-            <Text style={[typography.heading, { color: colors.textPrimary }]}>Curio Learner</Text>
+            <Text style={[typography.heading, { color: colors.textPrimary }]}>{displayName}</Text>
             <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-              Not signed in · Curio Free
+              {demoMode ? 'Demo mode · not signed in' : (profile?.email ?? 'Signed in with Google')}
+              {classLabel ? ` · ${classLabel}` : ''}
             </Text>
           </View>
-          <Chip label="Sign in" small onPress={() => toast('Accounts arrive in a later milestone')} />
+          {demoMode ? (
+            <Chip label="Sign in" small onPress={() => toast('Connect Supabase in docs/AUTH-SETUP.md to enable Google sign-in')} />
+          ) : null}
         </View>
 
         <SectionTitle>Account</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
-          <Row icon="mail-outline" title="Email" value="Not linked" onPress={() => toast('Accounts arrive in a later milestone')} />
+          <Row icon="mail-outline" title="Email" value={profile?.email ?? 'Not linked'} />
+          <Row icon="school-outline" title="Class" value={classLabel ?? 'Not set'} onPress={() => navigation.navigate('ProfileTab')} />
           <Row icon="card-outline" title="Subscription" value="Free plan" onPress={() => toast('Curio Plus is on the roadmap')} />
-          <Row icon="bar-chart-outline" title="Usage this week" value="12 chats" />
+          <Row
+            icon="log-out-outline"
+            title={demoMode ? 'Leave demo mode' : 'Sign out'}
+            danger={!demoMode}
+            onPress={confirmSignOut}
+          />
         </Card>
 
         {/* Personalization */}

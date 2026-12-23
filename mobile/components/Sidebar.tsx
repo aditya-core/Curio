@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DrawerContentComponentProps } from '@react-navigation/drawer';
+import { useAuth } from '../state/AuthContext';
 import { useChat, type ConversationMeta } from '../state/ChatContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radii, spacing, typography } from '../theme/tokens';
@@ -40,7 +41,9 @@ export function Sidebar(props: DrawerContentComponentProps) {
     toggleArchive,
     deleteConversation,
   } = useChat();
+  const { profile, demoMode } = useAuth();
   const { colors } = theme;
+  const userName = profile?.full_name ?? 'Curio Learner';
 
   const [search, setSearch] = useState('');
   const [actionFor, setActionFor] = useState<ConversationMeta | null>(null);
@@ -169,10 +172,12 @@ export function Sidebar(props: DrawerContentComponentProps) {
           }}
           style={({ pressed }) => [styles.profile, { backgroundColor: pressed ? colors.fill : 'transparent' }]}
         >
-          <Avatar name="Curio Learner" />
+          <Avatar name={userName} />
           <View style={{ flex: 1, marginLeft: spacing.md }}>
-            <Text style={[typography.label, { color: colors.textPrimary }]}>Curio Learner</Text>
-            <Text style={[typography.micro, { color: colors.textTertiary }]}>FREE PLAN</Text>
+            <Text numberOfLines={1} style={[typography.label, { color: colors.textPrimary }]}>{userName}</Text>
+            <Text style={[typography.micro, { color: colors.textTertiary }]}>
+              {demoMode ? 'DEMO MODE' : 'FREE PLAN'}
+            </Text>
           </View>
           <Ionicons name="settings-outline" size={19} color={colors.textTertiary} />
         </Pressable>

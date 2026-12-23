@@ -24,6 +24,7 @@
 
 - [x] **M1 — App on phone:** Expo app opens on Android phone showing clean chat UI. **VERIFIED on phone 2026-12-22 (typing, sending, chips all work).**
 - [ ] **M2 — Gemini via backend:** Type a message → backend → Gemini → reply displayed. Keys verified absent from mobile code. (Code + Windows steps ready in `docs/SETUP-WINDOWS.md` Step 5 — user testing later)
+- [ ] **M2.5 — Auth + Onboarding:** Login screen first → Continue with Google → Supabase saves user automatically (DB trigger) → 4 onboarding questions saved to `profiles` → answers personalised by class/goal/interests/style. ← **CODE READY, needs your Supabase + Google Cloud setup (`docs/AUTH-SETUP.md`)**
 
 ## Design system (2026-12-22, in place)
 
@@ -50,3 +51,4 @@
 | 2026-12-22 | **M1 verified on physical phone** (UI, chips, send, mock reply) | ✅ Phone |
 | 2026-12-22 | M2 code: Gemini service + chat route with history mapping, config-driven model, missing-key guard | Typecheck ✅, curl error paths ✅, real Gemini reply pending user key |
 | 2026-12-22 | **Full UI/UX design system + all screens** (drawer history, tabs, mode selector, streaming/stop, attachments, dark mode, Inter, source cards) per design brief | Typecheck ✅, Android bundle ✅ (`expo export`) |
+| 2026-12-22 | **Auth system:** login gate (login → onboarding → app), Google OAuth via Supabase, `profiles` table + auto-save trigger + RLS, 4-step onboarding, backend JWT-verified personalisation, demo mode | Typecheck + bundle pending verification below |

@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { sendChatMessage, type Attachment } from '../services/api';
 import type { Source } from '../types';
+import { useAuth } from './AuthContext';
 import type { StudyMode } from './SettingsContext';
 
 export interface Message {
@@ -115,6 +116,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const abortRef = useRef<AbortController | null>(null);
   const streamsRef = useRef<Set<string>>(new Set());
+  const { session } = useAuth();
 
   const activeMessages = useMemo(
     () => (activeId ? (messagesByConvo[activeId] ?? []) : []),
@@ -163,7 +165,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       streamsRef.current.add(assistantId);
 
       try {
-        const res = await sendChatMessage({ message: userText, history: historyForApi });
+        // The Supabase access token lets the backend verify who is asking and
+        // personalise the answer from their saved profile (never trusted blindly).
+        const res = await sendChatMessage({ message: userText, history: historyForApi }, session?.access_token);
         let revealed = '';
         for await (const chunk of reveal(res.answer, controller.signal)) {
           revealed = chunk;
@@ -187,7 +191,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setIsGenerating(false);
       }
     },
-    [patchMessage, reveal],
+    [patchMessage, reveal, session],
   );
 
   const send = useCallback(
