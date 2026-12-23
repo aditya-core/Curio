@@ -24,7 +24,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
@@ -34,20 +34,28 @@ WebBrowser.maybeCompleteAuthSession();
 /**
  * Build the OAuth redirect URI — environment-aware.
  *
- * Two different worlds must both work:
+ * Three different worlds must all work:
+ *  - WEB BROWSER (the app running as a website in Chrome — how the project is
+ *    being tested right now): the redirect MUST be a real http(s) URL — the
+ *    page's own origin. makeRedirectUri() produces https://… here, which a
+ *    plain-http dev server can never serve, so we use window.location.origin
+ *    directly. The origin (e.g. http://localhost:8081, http://192.168.x.x:8081)
+ *    must be listed in Supabase → Authentication → URL Configuration.
  *  - Expo Go ('storeClient'): the app can ONLY receive exp:// links. Derive the
  *    URI from the Metro dev server that loaded this bundle.
- *  - An installed/built app ('bare' or 'standalone' — e.g. a debug APK of
- *    Curio): the app receives deep links on its OWN scheme (curio://, from
- *    app.json). Expo's own makeRedirectUri() reads that scheme straight from
- *    the runtime's embedded config — trust it.
+ *  - An installed/built app ('bare' or 'standalone' — e.g. the future APK):
+ *    receives deep links on its OWN scheme (curio://, from app.json).
  *
- * VERIFIED ON A REAL DEVICE: the app reported executionEnvironment "bare" and
- * appOwnership null (Expo's source: "// Ensure this is null in bare workflow"),
- * i.e. the phone was running an installed build, NOT Expo Go — so exp:// could
- * never work there; its own curio:// scheme is the correct redirect target.
+ * DEVICE EVIDENCE THAT PINNED THIS DOWN: the runtime reported
+ * {executionEnvironment: 'bare', appOwnership: null} — Expo's WEB constants
+ * module (ExponentConstants.web.js) is the ONLY code path that returns exactly
+ * that pair. The "app" was Chrome running the web bundle, all along.
  */
 function computeRedirectUri(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return window.location.origin;
+  }
+
   const env = Constants.executionEnvironment;
 
   // Expo Go / expo-dev-client: only exp:// links come back into the app.
