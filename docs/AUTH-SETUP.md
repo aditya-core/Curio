@@ -98,18 +98,29 @@ Google requires this before any app can offer "Sign in with Google". Free, no cr
 
 ## STEP 6 — Allow the app to receive the login (2 min)
 
-The Google login finishes by jumping back into the Curio app. Supabase must allow those addresses.
+Curio logs in through a **login relay** on your own backend (see "How the login works" below) — plain web pages only, no app deep links. Supabase must allow the relay address.
 
 1. Supabase → **Authentication** → **URL Configuration** (may be under **Settings**).
 2. **Site URL:** set to `curio://`
-3. **Redirect URLs** → **Add URL** → add BOTH of these:
+3. **Redirect URLs** → **Add URL** → add BOTH of these (replace the IP with your laptop's current Wi-Fi IPv4 address — run `ipconfig` in PowerShell):
    ```
-   curio://**
-   exp://**
+   http://YOUR-LAPTOP-IP:3000/auth/return
+   http://localhost:3000/auth/return
    ```
-   (`curio://` = future installed app; `exp://**` = Expo Go on your phone.)
+   (Add `curio://` too — the future installed APK will use it.)
 
-**✅ Verify:** Both URLs appear in the Redirect URLs list. Save.
+**✅ Verify:** Both relay URLs appear in the Redirect URLs list. Save.
+
+### How the login works (PKCE relay — why it cannot hang)
+
+The classic mobile OAuth flow needs the OS to hand the login redirect back into the app via a deep link (`curio://` / `exp://`). Some devices/builds cannot do that handoff, and the login browser then spins forever. Curio avoids the problem entirely:
+
+1. The app asks Supabase for a Google sign-in URL whose `redirectTo` is **your backend**: `http://<laptop-ip>:3000/auth/return`.
+2. The browser opens → Google login → Supabase redirects the browser to that **plain http page** — every browser can open it.
+3. The backend shows "✅ You are signed in!" and stores the one-time `?code=`.
+4. The app polls `GET /auth/last-code`, gets the code, and calls `exchangeCodeForSession(code)` (PKCE — the code is useless without the `code_verifier` that only the app holds).
+
+Requirements: the backend must be running (`npm run dev` in `backend/`) whenever you log in, and `EXPO_PUBLIC_API_URL` in `mobile/.env` must match your laptop's current IP. The relay routes are **dev-only** and are removed/replaced when the standalone APK ships (Milestone 7), where the registered `curio://` scheme works natively.
 
 ---
 
@@ -139,8 +150,9 @@ PORT=3000
 ## STEP 8 — Run it and log in (3 min) 🎯
 
 ```powershell
-# Window 1 — backend
+# Window 1 — backend (REQUIRED for login — it runs the login relay)
 cd Curio\backend
+npm install
 npm run dev
 
 # Window 2 — mobile
@@ -167,7 +179,9 @@ Supabase → **Table Editor** → `profiles` → you should see **your row** wit
 | Symptom | Cause → Fix |
 |---|---|
 | Login screen shows "isn't configured yet" | `.env` missing/typo, or Expo not restarted → check `mobile/.env`, `Ctrl+C` + `npx expo start -c` |
-| "requested path is invalid" after Google | Step 6 redirect URLs missing → re-add `exp://**` and save |
+| "requested path is invalid" / browser spins forever after Google | Step 6 relay URLs missing or IP changed → add `http://YOUR-CURRENT-IP:3000/auth/return` and save |
+| "Cannot reach the Curio backend at …" | Backend not running (`npm run dev` in `backend/`) or old IP in `mobile/.env` → fix, then `npx expo start -c` |
+| "Login was cancelled or timed out" | Google login not finished within 3 minutes, or the browser tab closed early → try again |
 | Google error `redirect_uri_mismatch` | Step 4 redirect URI typo → must be exactly `https://PROJECT-REF.supabase.co/auth/v1/callback` |
 | "app hasn't been verified" | Expected in Testing mode → click Continue (or add yourself as test user in Step 4.3) |
 | Signed in but profile row missing | SQL from Step 2 didn't run → re-run `schema.sql` |

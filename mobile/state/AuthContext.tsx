@@ -12,8 +12,6 @@
  * Google login is being configured (docs/AUTH-SETUP.md).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { makeRedirectUri } from 'expo-auth-session';
-import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -24,35 +22,42 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-// import { AppState } from 'react-native';
-import { Alert, AppState, Linking, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
 
-WebBrowser.maybeCompleteAuthSession();
-
 /**
- * Build the OAuth redirect URI — environment-aware.
- * - WEB BROWSER (the app running as a website in Chrome): redirect back to the
- *   page's own origin. That origin must be listed in Supabase → URL Configuration.
- * - Expo Go ('storeClient'): only exp:// links come back into the app.
- * - Installed/built app ('bare'/'standalone'): its own scheme, curio://.
+ * Poll the backend's login relay for the one-time PKCE code (see signInWithGoogle).
+ * Returns null on timeout/cancel. The code alone is worthless: exchanging it
+ * requires the code_verifier that only this app instance created (PKCE).
  */
-function computeRedirectUri(): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    return window.location.origin;
+async function waitForLoginCode(
+  apiBase: string,
+  timeoutMs: number,
+  wasBrowserClosed: () => boolean,
+): Promise<string | null> {
+  const startedAt = Date.now();
+  let closedAt: number | null = null;
+  while (Date.now() - startedAt < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const res = await fetch(`${apiBase}/auth/last-code`);
+      if (res.ok) {
+        const body = (await res.json()) as { code?: string | null };
+        if (body.code) return body.code;
+      }
+    } catch {
+      // transient network hiccup — keep polling
+    }
+    // If the user closed the browser tab and no code shows up shortly after,
+    // they cancelled — don't keep them staring at a spinner for minutes.
+    if (wasBrowserClosed()) {
+      if (closedAt === null) closedAt = Date.now();
+      else if (Date.now() - closedAt > 6000) return null;
+    }
   }
-
-  const linkingUri = Constants.linkingUri ?? '';
-  const isExpoGo =
-    Constants.appOwnership === 'expo' || /^exps?:\/\//i.test(linkingUri);
-
-  if (isExpoGo) {
-    return makeRedirectUri({ path: 'auth/callback' });
-  }
-
-  return makeRedirectUri({ scheme: 'curio', path: 'auth/callback' });
+  return null;
 }
 
 export interface Profile {
@@ -155,7 +160,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession?.user) {
-        // Profile row may be created by the DB trigger moments after signup —
+        // Defer the profile fetch one tick: supabase-js invokes this callback
+        // while it is still processing the auth event, and updating state
+        // synchronously from inside it can trigger React warnings. The profile
+        // row may also be created by the DB trigger moments after signup, so
         // fetch now and once more shortly after, in case the trigger is racing.
         const userId = newSession.user.id;
         setTimeout(() => {
@@ -179,12 +187,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchProfile]);
 
-  /* ---------- Google sign-in ---------- */
+  /* ---------- Google sign-in (PKCE login relay — no deep links) ---------- */
 
+  /**
+   * HOW THIS LOGIN WORKS (and why it cannot hang):
+   *
+   * The classic mobile OAuth flow depends on the OS handing the redirect back
+   * into the app via a deep link (curio:// / exp://). On some devices that
+   * handoff never happens — the browser spins forever, and no JavaScript can
+   * repair a missing deep-link handler inside an already-built app.
+   *
+   * This flow uses plain http only:
+   *  1. The app asks Supabase for a Google sign-in URL with redirectTo set to
+   *     OUR BACKEND: http://<backend-ip>:3000/auth/return.
+   *  2. The browser opens; the user completes Google login; Supabase redirects
+   *     the browser to that plain http page — every browser can open it.
+   *  3. The backend shows "✅ You are signed in" and stores the one-time code.
+   *  4. The app polls the backend, picks the code up, and exchanges it for a
+   *     session (PKCE: the code is useless without the code_verifier that only
+   *     this app instance holds — see backend/src/index.ts).
+   */
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured yet — see docs/AUTH-SETUP.md');
 
-    const redirectTo = computeRedirectUri();
+    const apiBase = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+    if (!apiBase) {
+      throw new Error(
+        'EXPO_PUBLIC_API_URL is not set in mobile/.env — add your laptop backend address, e.g. http://192.168.29.237:3000, then restart with npx expo start -c',
+      );
+    }
+    const redirectTo = `${apiBase}/auth/return`;
+    console.log('LOGIN RELAY >>>', redirectTo);
+
+    // Clear any stale one-time code from a previous attempt.
+    try {
+      await fetch(`${apiBase}/auth/reset`);
+    } catch {
+      throw new Error(
+        `Cannot reach the Curio backend at ${apiBase}. Is "npm run dev" running in the backend folder — and does the IP in mobile/.env match your laptop's current Wi-Fi IP?`,
+      );
+    }
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo, skipBrowserRedirect: true },
@@ -192,73 +235,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
 
-    let resolveRedirect: (url: string) => void = () => {};
-    const redirectPromise = new Promise<string>((resolve) => {
-      resolveRedirect = resolve;
-    });
-    const linkingSubscription =
-      Platform.OS === 'web'
-        ? null
-        : Linking.addEventListener('url', ({ url }) => {
-            if (url.startsWith(redirectTo)) resolveRedirect(url);
-          });
+    // Open the browser WITHOUT waiting on a deep link back — that handoff is
+    // exactly what some devices cannot do. The result arrives via the relay.
+    let browserClosed = false;
+    WebBrowser.openBrowserAsync(data.url)
+      .then(() => {
+        browserClosed = true;
+      })
+      .catch(() => {
+        browserClosed = true;
+      });
 
-    let callbackUrl: string | null = null;
-    try {
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-      if (result.type === 'success') {
-        callbackUrl = result.url;
-      } else if (result.type === 'dismiss' && Platform.OS !== 'web') {
-        const initialUrl = await Linking.getInitialURL();
-        if (initialUrl?.startsWith(redirectTo)) {
-          callbackUrl = initialUrl;
-        } else {
-          callbackUrl = await Promise.race([
-            redirectPromise,
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-          ]);
-        }
-      } else {
-        throw new Error(
-          `Sign-in browser ended with "${result.type}" — the redirect back into the app did not complete. Redirect URI was: ${redirectTo}`,
-        );
-      }
-    } finally {
-      linkingSubscription?.remove();
-    }
+    const code = await waitForLoginCode(apiBase, 180_000, () => browserClosed);
+    WebBrowser.dismissBrowser().catch(() => {});
 
-    if (!callbackUrl) {
-      throw new Error(
-        `Google sign-in closed without returning to the app. Check that this exact redirect URI is allowed in Supabase: ${redirectTo}`,
-      );
-    }
+    if (!code) throw new Error('Login was cancelled or timed out — please try again.');
 
-    const [urlWithoutFragment, fragment = ''] = callbackUrl.split('#', 2);
-    const query = urlWithoutFragment.split('?')[1] ?? '';
-    const queryParams = new URLSearchParams(query);
-    const fragmentParams = new URLSearchParams(fragment);
-    const oauthError =
-      queryParams.get('error_description') ??
-      fragmentParams.get('error_description') ??
-      queryParams.get('error') ??
-      fragmentParams.get('error');
-    if (oauthError) throw new Error(oauthError);
-
-    const code = queryParams.get('code');
-    if (code) {
-      const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-      if (exchangeError) throw exchangeError;
-      return;
-    }
-
-    const access_token = fragmentParams.get('access_token') ?? queryParams.get('access_token');
-    const refresh_token = fragmentParams.get('refresh_token') ?? queryParams.get('refresh_token');
-    if (!access_token || !refresh_token) {
-      throw new Error('Sign-in redirect did not return an authorization code or session');
-    }
-
-    const { error: sessionError } = await supabase.auth.setSession({ access_token, refresh_token });
-    if (sessionError) throw sessionError;
+    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+    if (exchangeError) throw exchangeError;
+    // onAuthStateChange above takes it from here → profile load → onboarding.
   }, []);
 
   /* ---------- demo mode ---------- */
