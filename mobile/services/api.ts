@@ -9,17 +9,31 @@ import type { ChatRequest, ChatResponse } from '../types';
  */
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
 
+/** A file the user attached in the composer (image or document). */
+export interface Attachment {
+  id: string;
+  name: string;
+  kind: 'image' | 'document';
+  size?: number;
+  uri: string;
+}
+
 export function isBackendConfigured(): boolean {
   return API_BASE_URL.length > 0;
 }
 
 export async function sendChatMessage(req: ChatRequest): Promise<ChatResponse> {
   if (!isBackendConfigured()) {
-    // Milestone 1 mock — replaced by real backend in Milestone 2.
-    // This lets us test the UI on the phone before the backend exists.
+    // Milestone 1/2 mock — replaced by real backend once EXPO_PUBLIC_API_URL is set.
+    // Shaped to exercise the full response design: formatting + source cards.
     return {
       answer:
-        "Backend not connected yet — that's Milestone 2. For now, the chat UI is working! Once we wire up the backend, I'll answer from NCERT material with source cards.",
+        "Demo reply — the backend isn't connected yet.\n\n" +
+        'Once it is, answers will arrive from Gemini and be grounded in NCERT passages. In the meantime, this reply shows how Curio formats answers:\n\n' +
+        '- **Key points** arrive as clean lists\n' +
+        '- > Blockquotes highlight definitions\n' +
+        '- Follow-ups work: try asking "Why did they do that?"\n\n' +
+        'Want to connect the backend? It takes about two minutes.',
       sources: [],
       status: 'answered',
     };

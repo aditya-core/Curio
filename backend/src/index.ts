@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { chatRouter } from './routes/chat.js';
 
 const app = express();
 app.use(cors());
@@ -11,19 +12,8 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'curio-backend', version: '0.1.0' });
 });
 
-// Chat endpoint — full RAG implementation lands in Milestone 2/3.
-// For now: echo stub so the mobile app can be wired and tested end-to-end.
-app.post('/api/chat', (req, res) => {
-  const { message } = req.body as { message?: string };
-  if (!message || typeof message !== 'string' || !message.trim()) {
-    return res.status(400).json({ error: 'message is required' });
-  }
-  res.json({
-    answer: `Backend stub received: "${message.trim()}". Gemini + RAG wiring is Milestone 2 — this proves phone ↔ backend connectivity.`,
-    sources: [],
-    status: 'answered',
-  });
-});
+// Chat endpoint — real Gemini wiring (Milestone 2). RAG lands in Milestone 3.
+app.use(chatRouter);
 
 const PORT = Number(process.env.PORT ?? 3000);
 app.listen(PORT, '0.0.0.0', () => {

@@ -22,8 +22,13 @@
 
 ## Milestones
 
-- [ ] **M1 — App on phone:** Expo app opens on Android phone showing clean chat UI (welcome message + suggested starters + input). No backend yet. ← **CODE READY, needs your Windows verification**
-- [ ] **M2 — Gemini via backend:** Type a message → backend → Gemini → reply displayed. Keys verified absent from mobile code. (Backend stub `/api/chat` ready; Gemini wiring next)
+- [x] **M1 — App on phone:** Expo app opens on Android phone showing clean chat UI. **VERIFIED on phone 2026-12-22 (typing, sending, chips all work).**
+- [ ] **M2 — Gemini via backend:** Type a message → backend → Gemini → reply displayed. Keys verified absent from mobile code. (Code + Windows steps ready in `docs/SETUP-WINDOWS.md` Step 5 — user testing later)
+
+## Design system (2026-12-22, in place)
+
+- Full ChatGPT/DeepSeek-class UI: drawer history + bottom tabs (Chat/Explore/Library/Profile), mode selector, streaming states, attachments, dark mode, Inter type scale, one accent.
+- See `docs/DESIGN.md` for the complete spec (tokens, components, states, wired-vs-staged).
 - [ ] **M3 — Grounded RAG:** Class 10 History ingested; answers cite real passages; source cards show Class · Subject · Chapter · Pages.
 - [ ] **M4 — Conversation:** Follow-ups ("Why did they do that?") understood via query rewriting + history window.
 - [ ] **M5 — Boundaries:** Off-topic redirect + insufficient-context abstention working.
@@ -41,4 +46,7 @@
 | Date | What was done | Verified? |
 |---|---|---|
 | 2026-12-22 | Repo foundation: README, ARCHITECTURE, SETUP, schema, env templates | Docs only |
-| 2026-12-22 | Phase 1 scaffold: Expo mobile app (chat UI) + backend stub (`/health`, `/api/chat`) | Typecheck ✅, backend curl ✅, **phone test pending** |
+| 2026-12-22 | Phase 1 scaffold: Expo mobile app (chat UI) + backend stub (`/health`, `/api/chat`) | Typecheck ✅, backend curl ✅, phone test pending |
+| 2026-12-22 | **M1 verified on physical phone** (UI, chips, send, mock reply) | ✅ Phone |
+| 2026-12-22 | M2 code: Gemini service + chat route with history mapping, config-driven model, missing-key guard | Typecheck ✅, curl error paths ✅, real Gemini reply pending user key |
+| 2026-12-22 | **Full UI/UX design system + all screens** (drawer history, tabs, mode selector, streaming/stop, attachments, dark mode, Inter, source cards) per design brief | Typecheck ✅, Android bundle ✅ (`expo export`) |
