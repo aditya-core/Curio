@@ -32,27 +32,36 @@ import { useSettings } from './SettingsContext';
 WebBrowser.maybeCompleteAuthSession();
 
 /**
- * Build the OAuth redirect URI.
+ * Build the OAuth redirect URI — environment-aware.
  *
- * THE DEEP-LINK BUG THIS SOLVES: app.json defines "scheme": "curio" (needed for
- * the future standalone APK). Because of that, makeRedirectUri() can return
- * "curio://" — but Expo Go can only open exp:// links, so after a successful
- * Google login the phone's browser hangs forever trying to open "curio://".
+ * Two different worlds must both work:
+ *  - Expo Go ('storeClient'): the app can ONLY receive exp:// links. Derive the
+ *    URI from the Metro dev server that loaded this bundle.
+ *  - An installed/built app ('bare' or 'standalone' — e.g. a debug APK of
+ *    Curio): the app receives deep links on its OWN scheme (curio://, from
+ *    app.json). Expo's own makeRedirectUri() reads that scheme straight from
+ *    the runtime's embedded config — trust it.
  *
- * Instead of guessing the environment with deprecated APIs (appOwnership is
- * deprecated in SDK 58 and can return null), derive the exp:// URI directly
- * from the Metro dev server that loaded this bundle.
+ * VERIFIED ON A REAL DEVICE: the app reported executionEnvironment "bare" and
+ * appOwnership null (Expo's source: "// Ensure this is null in bare workflow"),
+ * i.e. the phone was running an installed build, NOT Expo Go — so exp:// could
+ * never work there; its own curio:// scheme is the correct redirect target.
  */
 function computeRedirectUri(): string {
-  // Expo Go sets expoConfig.hostUri to the Metro dev server, e.g. '192.168.1.10:8081'.
-  const hostUri = Constants.expoConfig?.hostUri?.split('?')[0];
-  if (hostUri) return `exp://${hostUri}`;
+  const env = Constants.executionEnvironment;
 
-  // Fallback: Expo Go's linkingUri, e.g. 'exp://192.168.1.10:8081/--/'.
-  const linkingUri = Constants.linkingUri ?? '';
-  if (/^exps?:\/\//.test(linkingUri)) return linkingUri.replace(/\/--($|\/.*$)/, '');
+  // Expo Go / expo-dev-client: only exp:// links come back into the app.
+  if (env === 'storeClient') {
+    // Expo Go sets expoConfig.hostUri to the Metro dev server, e.g. '192.168.1.10:8081'.
+    const hostUri = Constants.expoConfig?.hostUri?.split('?')[0];
+    if (hostUri) return `exp://${hostUri}`;
 
-  // Standalone APK (M7): use the app's own scheme.
+    // Fallback: Expo Go's linkingUri, e.g. 'exp://192.168.1.10:8081/--/'.
+    const linkingUri = Constants.linkingUri ?? '';
+    if (/^exps?:\/\//.test(linkingUri)) return linkingUri.replace(/\/--($|\/.*$)/, '');
+  }
+
+  // Bare / standalone builds: use the app's own registered scheme.
   return makeRedirectUri({ scheme: 'curio' });
 }
 
