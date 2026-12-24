@@ -1,7 +1,7 @@
 /**
- * ProfileScreen — account + personalization + app preferences + privacy + about.
- * Theme / accent / class level / enter-to-send / haptics are REAL settings
- * (persisted via SettingsContext); account & sync arrive with the auth milestone.
+ * ProfileScreen — account, personalisation, app preferences, privacy, about.
+ * Rule (M2.6): every control on this screen does something real. Features that
+ * are not built yet are NOT shown here — they come back when they work.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
@@ -16,13 +16,20 @@ import { STUDY_MODES, useSettings } from '../state/SettingsContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { accents, radii, spacing, typography } from '../theme/tokens';
 
+const GOAL_LABELS: Record<string, string> = {
+  'school-exams': 'School exams',
+  'deep-understanding': 'Deep understanding',
+  competitive: 'Competitive exams',
+  'helping-others': 'Helping others',
+};
+
 export function ProfileScreen() {
   const theme = useTheme();
   const navigation = useNavigation<DrawerNavigationProp<Record<string, object | undefined>>>();
   const toast = useToast();
   const settings = useSettings();
-  const { clearAll } = useChat();
-  const { profile, demoMode, signOut } = useAuth();
+  const { clearAll, storageState } = useChat();
+  const { profile, demoMode, signOut, reopenOnboarding } = useAuth();
   const { colors } = theme;
 
   const [instructionsOpen, setInstructionsOpen] = useState(false);
@@ -32,6 +39,21 @@ export function ProfileScreen() {
   const modeLabel = STUDY_MODES.find((m) => m.key === settings.defaultMode)?.name ?? 'Quick Answer';
   const displayName = profile?.full_name ?? 'Curio Learner';
   const classLabel = profile?.class_level ? `Class ${profile.class_level}` : null;
+  const goalLabel = profile?.learning_goal ? (GOAL_LABELS[profile.learning_goal] ?? profile.learning_goal) : 'Not set';
+  const syncLabel =
+    storageState === 'synced'
+      ? 'Saved to your account'
+      : storageState === 'device'
+        ? 'Saved on this phone'
+        : 'Paused';
+
+  const editAnswers = async () => {
+    try {
+      await reopenOnboarding();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not open your answers — try again');
+    }
+  };
 
   const confirmSignOut = () =>
     Alert.alert('Sign out', 'You can sign back in any time with Google.', [
@@ -60,16 +82,12 @@ export function ProfileScreen() {
               {classLabel ? ` · ${classLabel}` : ''}
             </Text>
           </View>
-          {demoMode ? (
-            <Chip label="Sign in" small onPress={() => toast('Connect Supabase in docs/AUTH-SETUP.md to enable Google sign-in')} />
-          ) : null}
         </View>
 
         <SectionTitle>Account</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
           <Row icon="mail-outline" title="Email" value={profile?.email ?? 'Not linked'} />
-          <Row icon="school-outline" title="Class" value={classLabel ?? 'Not set'} onPress={() => navigation.navigate('ProfileTab')} />
-          <Row icon="card-outline" title="Subscription" value="Free plan" onPress={() => toast('Curio Plus is on the roadmap')} />
+          <Row icon="school-outline" title="Class" value={classLabel ?? 'Not set'} onPress={editAnswers} />
           <Row
             icon="log-out-outline"
             title={demoMode ? 'Leave demo mode' : 'Sign out'}
@@ -81,6 +99,7 @@ export function ProfileScreen() {
         {/* Personalization */}
         <SectionTitle>Personalization</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
+          <Row icon="person-outline" title="Learning profile" value={goalLabel} onPress={editAnswers} />
           <Row
             icon="contrast-outline"
             title="Theme"
@@ -119,7 +138,6 @@ export function ProfileScreen() {
               setInstructionsOpen(true);
             }}
           />
-          <Row icon="language-outline" title="Preferred language" value={settings.preferredLanguage} onPress={() => toast('More languages coming soon')} />
           <View style={styles.accentRow}>
             <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>Class level</Text>
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
@@ -162,11 +180,10 @@ export function ProfileScreen() {
               />
             }
           />
-          <Row icon="notifications-outline" title="Notifications" value="Off" onPress={() => toast('Notification settings arrive with accounts')} />
         </Card>
 
-        {/* Privacy */}
-        <SectionTitle>Privacy</SectionTitle>
+        {/* Privacy & data */}
+        <SectionTitle>Privacy & data</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
           <Row
             icon="time-outline"
@@ -180,13 +197,13 @@ export function ProfileScreen() {
               />
             }
           />
-          <Row icon="download-outline" title="Export conversations" onPress={() => toast('Export arrives with accounts')} />
+          <Row icon="cloud-done-outline" title="Chat storage" value={syncLabel} />
           <Row
             icon="trash-outline"
             title="Delete all conversations"
             danger
             onPress={() =>
-              Alert.alert('Delete all conversations', 'This removes every conversation except pinned ones. Continue?', [
+              Alert.alert('Delete all conversations', 'This removes every conversation except pinned ones, on this phone and in your account. Continue?', [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Delete all',
@@ -205,9 +222,6 @@ export function ProfileScreen() {
         <SectionTitle>About</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
           <Row icon="information-circle-outline" title="Version" value="0.1.0" />
-          <Row icon="document-outline" title="Terms of service" onPress={() => toast('Coming soon')} />
-          <Row icon="shield-checkmark-outline" title="Privacy policy" onPress={() => toast('Coming soon')} />
-          <Row icon="help-buoy-outline" title="Help & support" onPress={() => toast('Coming soon')} />
         </Card>
 
         <Text style={[typography.micro, { color: colors.textTertiary, textAlign: 'center', marginTop: spacing.xxl }]}>
