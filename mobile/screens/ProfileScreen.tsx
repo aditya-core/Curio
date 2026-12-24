@@ -8,7 +8,8 @@ import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { DrawerNavigationProp } from '@react-navigation/drawer';
 import { useNavigation } from '@react-navigation/native';
-import { Avatar, Card, Chip, Row, ScreenHeader, SectionTitle } from '../components/ui';
+import { Avatar, Card, Row, ScreenHeader, SectionTitle } from '../components/ui';
+import { PlanPicker } from '../components/PlanPicker';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../state/AuthContext';
 import { useChat } from '../state/ChatContext';
@@ -96,6 +97,10 @@ export function ProfileScreen() {
           />
         </Card>
 
+        {/* Subscription */}
+        <SectionTitle>Subscription</SectionTitle>
+        <PlanPicker />
+
         {/* Personalization */}
         <SectionTitle>Personalization</SectionTitle>
         <Card style={{ marginHorizontal: spacing.lg }}>
@@ -138,14 +143,6 @@ export function ProfileScreen() {
               setInstructionsOpen(true);
             }}
           />
-          <View style={styles.accentRow}>
-            <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>Class level</Text>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              {[8, 9, 10, 11, 12].map((n) => (
-                <Chip key={n} label={String(n)} small selected={settings.classLevel === n} onPress={() => settings.set('classLevel', n)} />
-              ))}
-            </View>
-          </View>
         </Card>
 
         {/* App preferences */}

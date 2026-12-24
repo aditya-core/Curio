@@ -12,7 +12,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 let cached: SupabaseClient | null = null;
 let attempted = false;
 
-function getAdmin(): SupabaseClient | null {
+/** Service-role client, or null when Supabase is not configured. Backend only. */
+export function getAdmin(): SupabaseClient | null {
   if (attempted) return cached;
   attempted = true;
   const url = process.env.SUPABASE_URL ?? '';
@@ -22,6 +23,20 @@ function getAdmin(): SupabaseClient | null {
   }
   cached = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   return cached;
+}
+
+/**
+ * Identity comes ONLY from a verified Supabase JWT, never from the request body.
+ * Returns the user id, or null if the token is missing/invalid.
+ */
+export async function verifyUserId(authHeader?: string): Promise<string | null> {
+  const supabase = getAdmin();
+  if (!supabase || !authHeader?.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return null;
+  return data.user.id;
 }
 
 const GOAL_LABELS: Record<string, string> = {

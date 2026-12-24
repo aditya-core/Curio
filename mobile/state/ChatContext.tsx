@@ -25,7 +25,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { sendChatMessage, type Attachment } from '../services/api';
+import { ApiError, sendChatMessage, type Attachment } from '../services/api';
 import { supabase } from '../services/supabase';
 import type { Source } from '../types';
 import { useAuth } from './AuthContext';
@@ -332,8 +332,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           stopped: stoppedEarly,
         });
       } catch (e) {
+        let content: string;
+        if (e instanceof ApiError && e.status === 429) {
+          const resets = typeof e.body.resetsAt === 'string' ? new Date(e.body.resetsAt) : null;
+          const when = resets
+            ? `Your questions reset at ${resets.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST.`
+            : 'Your questions reset tomorrow.';
+          content = `${e.message} ${when} You can upgrade your plan in Profile to ask more.`;
+        } else if (e instanceof ApiError && e.status === 401) {
+          content = 'Please sign in again to ask Curio questions. Open Profile to sign in.';
+        } else {
+          content = `Something went wrong while reaching Curio. Check your connection and that the backend is running. (${e instanceof Error ? e.message : 'unknown error'})`;
+        }
         patchMessage(convoId, assistantId, {
-          content: `Something went wrong while reaching Curio. Check your connection and that the backend is running. (${e instanceof Error ? e.message : 'unknown error'})`,
+          content,
           isError: true,
           stopped: false,
         });

@@ -32,3 +32,22 @@ export interface ChatResponse {
   sources: Source[];
   status: ChatStatus;
 }
+
+/** Plan catalogue item (GET /api/plans). Limits are decided by the backend. */
+export interface PlanCatalogItem {
+  key: 'free' | 'go' | 'pro';
+  name: string;
+  dailyQuestions: number;
+  highlight: boolean;
+  features: string[];
+}
+
+/** The signed-in user's plan + today's usage (GET /api/me/plan). */
+export interface PlanState {
+  plan: 'free' | 'go' | 'pro';
+  name: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  resetsAt: string | null;
+}

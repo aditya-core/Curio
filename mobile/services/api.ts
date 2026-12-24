@@ -1,4 +1,23 @@
-import type { ChatRequest, ChatResponse } from '../types';
+import type { ChatRequest, ChatResponse, PlanCatalogItem, PlanState } from '../types';
+
+/** An error from the backend, carrying the HTTP status and any structured body. */
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+  constructor(status: number, body: Record<string, unknown>, message: string) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function readBody(res: Response): Promise<Record<string, unknown>> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Backend base URL.
@@ -54,8 +73,27 @@ export async function sendChatMessage(req: ChatRequest, accessToken?: string | n
   });
 
   if (!res.ok) {
-    throw new Error(`Backend error ${res.status}: ${await res.text()}`);
+    const body = await readBody(res);
+    const message = typeof body.message === 'string' ? body.message : `Backend error ${res.status}`;
+    throw new ApiError(res.status, body, message);
   }
 
   return (await res.json()) as ChatResponse;
+}
+
+/** Public plan catalogue (Free / Go / Pro). */
+export async function fetchPlanCatalog(): Promise<PlanCatalogItem[]> {
+  if (!isBackendConfigured()) return [];
+  const res = await fetch(`${API_BASE_URL}/api/plans`);
+  if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not load plans');
+  return ((await res.json()) as { plans: PlanCatalogItem[] }).plans;
+}
+
+/** The signed-in user's plan and today's usage. */
+export async function fetchMyPlan(accessToken: string): Promise<PlanState> {
+  const res = await fetch(`${API_BASE_URL}/api/me/plan`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not load your plan');
+  return (await res.json()) as PlanState;
 }
