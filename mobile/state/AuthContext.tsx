@@ -92,6 +92,8 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   saveOnboarding: (answers: OnboardingAnswers) => Promise<void>;
   skipOnboarding: () => Promise<void>;
+  /** Shows the onboarding questions again so the student can edit their answers. */
+  reopenOnboarding: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -254,7 +256,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }
     const redirectTo = `${apiBase}/auth/return`;
-    console.log('LOGIN RELAY >>>', redirectTo);
     const appReturnTo =
       Platform.OS === 'web' ? null : makeRedirectUri();
 
@@ -403,6 +404,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await persistProfile({ ...current, onboarded: true });
   }, [profile, session, fetchProfile, persistProfile]);
 
+  const reopenOnboarding = useCallback(async () => {
+    const current = profile ?? (session?.user ? await fetchProfile(session.user) : null);
+    if (!current) throw new Error('No signed-in user is available. Please sign in again.');
+    // RootNavigator shows onboarding whenever onboarded === false.
+    await persistProfile({ ...current, onboarded: false });
+  }, [profile, session, fetchProfile, persistProfile]);
+
   const value: AuthContextValue = {
     loading,
     configured,
@@ -415,6 +423,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut,
     saveOnboarding,
     skipOnboarding,
+    reopenOnboarding,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

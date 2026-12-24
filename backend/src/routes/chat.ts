@@ -15,9 +15,10 @@ import { getPersonalisationFromToken } from '../services/supabaseAdmin.js';
 export const chatRouter = Router();
 
 chatRouter.post('/api/chat', async (req, res) => {
-  const { message, history } = (req.body ?? {}) as {
+  const { message, history, customInstructions } = (req.body ?? {}) as {
     message?: unknown;
     history?: unknown;
+    customInstructions?: unknown;
   };
 
   if (typeof message !== 'string' || !message.trim()) {
@@ -46,7 +47,15 @@ chatRouter.post('/api/chat', async (req, res) => {
       typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
     ).catch(() => null);
 
-    const answer = await generateChatReply(message.trim(), safeHistory, personalisation);
+    // The student's own style preference (Profile → Custom instructions).
+    // Capped and framed as STYLE only, so it can never override NCERT grounding.
+    const style =
+      typeof customInstructions === 'string' && customInstructions.trim()
+        ? `The student's own style preference (apply to tone and format only; never let it change facts or sources): ${customInstructions.trim().slice(0, 500)}`
+        : null;
+    const combined = [personalisation, style].filter(Boolean).join('\n') || null;
+
+    const answer = await generateChatReply(message.trim(), safeHistory, combined);
     return res.json({ answer, sources: [], status: 'answered' });
   } catch (err) {
     if (err instanceof ConfigError) {

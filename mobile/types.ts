@@ -23,6 +23,8 @@ export interface ChatRequest {
   message: string;
   conversationId?: string;
   history: { role: 'user' | 'assistant'; content: string }[];
+  /** Student's style preference (Profile → Custom instructions). Style only. */
+  customInstructions?: string;
 }
 
 export interface ChatResponse {

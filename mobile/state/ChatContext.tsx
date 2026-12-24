@@ -1,27 +1,35 @@
 /**
  * ChatContext — conversations, messages, and the streaming state machine.
  *
+ * Persistence (M2.6 — "real memory"):
+ *   • Every chat is saved on THIS phone (AsyncStorage) so it survives app kills.
+ *     Storage is scoped per user, so two accounts on one phone never mix.
+ *   • When signed in AND "Save chat history" is on, chats are also synced to
+ *     the user's Supabase account (conversations + messages tables, own rows
+ *     only, enforced by RLS). Signing in on a new phone restores them.
+ *   • "Save chat history" OFF pauses saving (device and cloud). Existing
+ *     saved chats are kept until the user deletes them.
+ *
  * Streaming model (matches the ChatGPT/DeepSeek UX):
  *   idle → generating (text reveals progressively, Stop button visible)
  *        → completed | stopped (partial text kept, marked) | error (retry offered)
- *
- * Today the "stream" is a progressive reveal of the backend/mock reply
- * (word-by-word). When the backend adds SSE streaming (roadmap), the same
- * state machine drives real token chunks — no UI changes needed.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { sendChatMessage, type Attachment } from '../services/api';
+import { supabase } from '../services/supabase';
 import type { Source } from '../types';
 import { useAuth } from './AuthContext';
-import type { StudyMode } from './SettingsContext';
+import { useSettings, type StudyMode } from './SettingsContext';
 
 export interface Message {
   id: string;
@@ -64,51 +72,43 @@ interface ChatContextValue {
   deleteConversation: (id: string) => void;
   likeMessage: (id: string, value: 'up' | 'down') => void;
   clearAll: () => void;
+  /** 'device' = only on this phone · 'synced' = also saved to your account */
+  storageState: 'off' | 'device' | 'synced';
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
-function uid(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+/** RFC4122 v4-style id. Needed because Supabase uuid columns reject other formats. */
+function uuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+const STORAGE_PREFIX = 'curio.chats.v2';
 
-/** Seed history so the sidebar shows its full grouping design (Today / 7 days / Older). */
-function seedConversations(): ConversationMeta[] {
-  const now = Date.now();
-  return [
-    { id: 'c1', title: 'Why did the Non-Cooperation Movement end?', createdAt: now - 2 * HOUR, updatedAt: now - 2 * HOUR, pinned: true, archived: false },
-    { id: 'c2', title: 'Rivers and early civilisations', createdAt: now - 5 * HOUR, updatedAt: now - 5 * HOUR, pinned: false, archived: false },
-    { id: 'c3', title: 'Federalism in India — basics', createdAt: now - 1 * DAY, updatedAt: now - 1 * DAY, pinned: false, archived: false },
-    { id: 'c4', title: 'How do mountains affect climate?', createdAt: now - 3 * DAY, updatedAt: now - 3 * DAY, pinned: true, archived: false },
-    { id: 'c5', title: 'Partition — causes and consequences', createdAt: now - 6 * DAY, updatedAt: now - 6 * DAY, pinned: false, archived: false },
-    { id: 'c6', title: 'What makes a resource renewable?', createdAt: now - 12 * DAY, updatedAt: now - 12 * DAY, pinned: false, archived: false },
-    { id: 'c7', title: 'Democracy vs other systems', createdAt: now - 20 * DAY, updatedAt: now - 20 * DAY, pinned: false, archived: false },
-    { id: 'c8', title: 'Soil types in India', createdAt: now - 2 * DAY, updatedAt: now - 2 * DAY, pinned: false, archived: true },
-  ];
+interface StoredChats {
+  conversations: ConversationMeta[];
+  messages: Record<string, Message[]>;
 }
 
-const seedMessages: Record<string, Message[]> = {
-  c1: [
-    { id: 'm1', role: 'user', content: 'Why did the Non-Cooperation Movement end?', createdAt: Date.now() - 2 * HOUR },
-    {
-      id: 'm2',
-      role: 'assistant',
-      content:
-        'The Non-Cooperation Movement (1920–22) ended mainly after the **Chauri Chaura incident** in February 1922, when a protest turned violent and a police station was burned.\n\nGandhiji believed the movement was not yet ready for a nationwide, non-violent mass struggle, so he called it off.\n\n- Violent turn at Chauri Chaura\n- Gandhi\'s commitment to non-violence\n- The movement was suspended, not a failure — it built mass participation\n\nWant to explore what happened next?',
-      sources: [],
-      liked: null,
-      createdAt: Date.now() - 2 * HOUR + 30_000,
-    },
-  ],
-};
+const EMPTY: StoredChats = { conversations: [], messages: {} };
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const [conversations, setConversations] = useState<ConversationMeta[]>(seedConversations);
-  const [messagesByConvo, setMessagesByConvo] = useState<Record<string, Message[]>>(seedMessages);
+  const { session } = useAuth();
+  const settings = useSettings();
+
+  // Scope = which account's chats are shown. Signed out / demo → 'device'.
+  const scope = session?.user?.id ?? 'device';
+
+  const [conversations, setConversations] = useState<ConversationMeta[]>([]);
+  const [messagesByConvo, setMessagesByConvo] = useState<Record<string, Message[]>>({});
+  // The scope whose stored chats are currently loaded in memory. Saving is
+  // only allowed when this matches `scope` — prevents writing one account's
+  // chats into another account's storage during a switch.
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [mode, setMode] = useState<StudyMode>('quick');
@@ -116,12 +116,161 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const abortRef = useRef<AbortController | null>(null);
   const streamsRef = useRef<Set<string>>(new Set());
-  const { session } = useAuth();
+  const dirtyRef = useRef<Set<string>>(new Set()); // conversations waiting to sync to cloud
+
+  const persistOn = settings.ready && settings.chatHistoryEnabled;
+  const hydrated = loadedScope === scope && settings.ready;
+  const cloudOn = persistOn && !!session && !!supabase && hydrated;
 
   const activeMessages = useMemo(
     () => (activeId ? (messagesByConvo[activeId] ?? []) : []),
     [activeId, messagesByConvo],
   );
+
+  // ---- Load this account's chats (device first, then cloud merge) -----------
+  useEffect(() => {
+    if (!settings.ready) return;
+    let cancelled = false;
+    (async () => {
+      let stored: StoredChats = EMPTY;
+      try {
+        const raw = await AsyncStorage.getItem(`${STORAGE_PREFIX}:${scope}`);
+        if (raw) stored = { ...EMPTY, ...JSON.parse(raw) };
+      } catch {
+        // Corrupt local chat storage → start empty rather than crash.
+      }
+      if (cancelled) return;
+      setConversations(stored.conversations);
+      setMessagesByConvo(stored.messages);
+      setActiveId(null);
+      setLoadedScope(scope);
+
+      // Signed in: bring in chats saved on other phones / previous installs.
+      if (session && supabase && settings.chatHistoryEnabled) {
+        try {
+          const userId = session.user.id;
+          const { data: convos, error } = await supabase
+            .from('conversations')
+            .select('id,title,created_at,updated_at,pinned,archived')
+            .eq('user_id', userId)
+            .order('updated_at', { ascending: false })
+            .limit(100);
+          if (error) throw error;
+          if (!convos?.length || cancelled) return;
+
+          const ids = convos.map((c) => c.id);
+          const { data: rows, error: mErr } = await supabase
+            .from('messages')
+            .select('client_id,conversation_id,role,content,sources,stopped,liked,created_at')
+            .in('conversation_id', ids)
+            .order('created_at', { ascending: true });
+          if (mErr) throw mErr;
+
+          const cloudMessages: Record<string, Message[]> = {};
+          for (const r of rows ?? []) {
+            (cloudMessages[r.conversation_id] ??= []).push({
+              id: r.client_id,
+              role: r.role,
+              content: r.content,
+              sources: (r.sources as Source[]) ?? [],
+              stopped: r.stopped,
+              liked: r.liked,
+              createdAt: new Date(r.created_at).getTime(),
+            });
+          }
+          const cloudMeta: ConversationMeta[] = convos.map((c) => ({
+            id: c.id,
+            title: c.title,
+            createdAt: new Date(c.created_at).getTime(),
+            updatedAt: new Date(c.updated_at).getTime(),
+            pinned: c.pinned,
+            archived: c.archived,
+          }));
+
+          if (cancelled) return;
+          setConversations((prev) => {
+            const cloudIds = new Set(cloudMeta.map((c) => c.id));
+            return [...cloudMeta, ...prev.filter((c) => !cloudIds.has(c.id))].sort(
+              (a, b) => b.updatedAt - a.updatedAt,
+            );
+          });
+          setMessagesByConvo((prev) => ({ ...prev, ...cloudMessages }));
+        } catch (e) {
+          console.warn('Chat history sync (download) failed:', e);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run when the account changes or settings finish loading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, settings.ready]);
+
+  // ---- Save to this phone (debounced, only while history is on) ------------
+  useEffect(() => {
+    if (!hydrated || !persistOn) return;
+    const t = setTimeout(() => {
+      const payload: StoredChats = { conversations, messages: messagesByConvo };
+      AsyncStorage.setItem(`${STORAGE_PREFIX}:${scope}`, JSON.stringify(payload)).catch(() => {});
+    }, 400);
+    return () => clearTimeout(t);
+  }, [hydrated, persistOn, scope, conversations, messagesByConvo]);
+
+  // ---- Sync changed conversations to the account (debounced) ---------------
+  const markDirty = useCallback((id: string) => {
+    dirtyRef.current.add(id);
+  }, []);
+
+  useEffect(() => {
+    if (!cloudOn || dirtyRef.current.size === 0) return;
+    // Waits for quiet time, so a streaming answer syncs once, when complete.
+    const t = setTimeout(() => {
+      const ids = [...dirtyRef.current];
+      dirtyRef.current.clear();
+      ids.forEach((id) => {
+        const meta = conversations.find((c) => c.id === id);
+        const client = supabase;
+        if (!meta || !isUuid(id) || !session || !client) return;
+        const msgs = (messagesByConvo[id] ?? []).filter((m) => !m.isError && (m.content.trim() || m.role === 'user'));
+
+        const upload = async () => {
+          const { error: cErr } = await client.from('conversations').upsert({
+            id,
+            user_id: session.user.id,
+            title: meta.title,
+            created_at: new Date(meta.createdAt).toISOString(),
+            updated_at: new Date(meta.updatedAt).toISOString(),
+            pinned: meta.pinned,
+            archived: meta.archived,
+          });
+          if (cErr) throw cErr;
+          if (msgs.length === 0) return;
+          const { error: mErr } = await client.from('messages').upsert(
+            msgs.map((m) => ({
+              client_id: m.id,
+              conversation_id: id,
+              role: m.role,
+              content: m.content,
+              sources: m.sources ?? [],
+              stopped: !!m.stopped,
+              liked: m.liked ?? null,
+              created_at: new Date(m.createdAt).toISOString(),
+            })),
+            { onConflict: 'client_id' },
+          );
+          if (mErr) throw mErr;
+        };
+
+        upload().catch((e) => {
+          // Keep it for the next sync attempt; the phone copy is always safe.
+          dirtyRef.current.add(id);
+          console.warn('Chat history sync (upload) failed:', e);
+        });
+      });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [cloudOn, conversations, messagesByConvo, session]);
 
   const patchMessage = useCallback((convoId: string, msgId: string, patch: Partial<Message>) => {
     setMessagesByConvo((prev) => ({
@@ -150,7 +299,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const runAssistantTurn = useCallback(
     async (convoId: string, historyForApi: { role: 'user' | 'assistant'; content: string }[], userText: string) => {
-      const assistantId = uid();
+      const assistantId = uuid();
       const controller = new AbortController();
       abortRef.current = controller;
       setIsGenerating(true);
@@ -167,7 +316,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       try {
         // The Supabase access token lets the backend verify who is asking and
         // personalise the answer from their saved profile (never trusted blindly).
-        const res = await sendChatMessage({ message: userText, history: historyForApi }, session?.access_token);
+        const res = await sendChatMessage(
+          { message: userText, history: historyForApi, customInstructions: settings.customInstructions },
+          session?.access_token,
+        );
         let revealed = '';
         for await (const chunk of reveal(res.answer, controller.signal)) {
           revealed = chunk;
@@ -189,9 +341,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         streamsRef.current.delete(assistantId);
         abortRef.current = null;
         setIsGenerating(false);
+        markDirty(convoId);
       }
     },
-    [patchMessage, reveal, session],
+    [patchMessage, reveal, session, settings.customInstructions, markDirty],
   );
 
   const send = useCallback(
@@ -203,13 +356,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const now = Date.now();
 
       if (!convoId) {
-        convoId = uid();
+        convoId = uuid();
         const title = trimmed.length > 42 ? `${trimmed.slice(0, 42)}…` : trimmed;
+        const newId = convoId;
         setConversations((prev) => [
-          { id: convoId!, title, createdAt: now, updatedAt: now, pinned: false, archived: false },
+          { id: newId, title, createdAt: now, updatedAt: now, pinned: false, archived: false },
           ...prev,
         ]);
-        setActiveId(convoId);
+        setActiveId(newId);
       }
 
       const historyForApi = (messagesByConvo[convoId] ?? [])
@@ -221,7 +375,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         ...prev,
         [convoId!]: [
           ...(prev[convoId!] ?? []),
-          { id: uid(), role: 'user', content: trimmed, attachments, createdAt: Date.now() },
+          { id: uuid(), role: 'user', content: trimmed, attachments, createdAt: Date.now() },
         ],
       }));
       setConversations((prev) =>
@@ -273,17 +427,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [isGenerating, stop],
   );
 
-  const renameConversation = useCallback((id: string, title: string) => {
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)));
-  }, []);
+  const renameConversation = useCallback(
+    (id: string, title: string) => {
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)));
+      markDirty(id);
+    },
+    [markDirty],
+  );
 
-  const togglePin = useCallback((id: string) => {
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c)));
-  }, []);
+  const togglePin = useCallback(
+    (id: string) => {
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c)));
+      markDirty(id);
+    },
+    [markDirty],
+  );
 
-  const toggleArchive = useCallback((id: string) => {
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, archived: !c.archived } : c)));
-  }, []);
+  const toggleArchive = useCallback(
+    (id: string) => {
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, archived: !c.archived } : c)));
+      markDirty(id);
+    },
+    [markDirty],
+  );
 
   const deleteConversation = useCallback(
     (id: string) => {
@@ -293,9 +459,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         delete next[id];
         return next;
       });
+      dirtyRef.current.delete(id);
       if (activeId === id) setActiveId(null);
+      if (session && supabase && isUuid(id)) {
+        // Cascades to its messages (foreign key on delete cascade).
+        supabase.from('conversations').delete().eq('id', id).then(({ error }) => {
+          if (error) console.warn('Delete (cloud) failed:', error);
+        });
+      }
     },
-    [activeId],
+    [activeId, session],
   );
 
   const likeMessage = useCallback(
@@ -307,12 +480,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           m.id === id ? { ...m, liked: m.liked === value ? null : value } : m,
         ),
       }));
+      markDirty(activeId);
     },
-    [activeId],
+    [activeId, markDirty],
   );
 
   const clearAll = useCallback(() => {
     if (isGenerating) stop();
+    const unpinnedIds = conversations.filter((c) => !c.pinned).map((c) => c.id);
     setConversations((prev) => prev.filter((c) => c.pinned));
     setMessagesByConvo((prev) => {
       const next: Record<string, Message[]> = {};
@@ -321,8 +496,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
       return next;
     });
+    unpinnedIds.forEach((id) => dirtyRef.current.delete(id));
+    if (session && supabase && unpinnedIds.length) {
+      supabase
+        .from('conversations')
+        .delete()
+        .in('id', unpinnedIds)
+        .then(({ error }) => {
+          if (error) console.warn('Clear (cloud) failed:', error);
+        });
+    }
     setActiveId(null);
-  }, [conversations, isGenerating, stop]);
+  }, [conversations, isGenerating, stop, session]);
+
+  const storageState: ChatContextValue['storageState'] = !persistOn
+    ? 'off'
+    : cloudOn
+      ? 'synced'
+      : 'device';
 
   const value: ChatContextValue = {
     conversations,
@@ -344,6 +535,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     deleteConversation,
     likeMessage,
     clearAll,
+    storageState,
   };
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

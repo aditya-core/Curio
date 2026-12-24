@@ -45,11 +45,16 @@ export function OnboardingScreen() {
   const { profile, saveOnboarding, skipOnboarding } = useAuth();
   const { colors } = theme;
 
+  // Prefilled from the saved profile, so "Edit my answers" from Profile keeps what was chosen.
   const [step, setStep] = useState(0);
-  const [classLevel, setClassLevel] = useState<number>(10);
-  const [goal, setGoal] = useState<OnboardingAnswers['goal'] | null>(null);
-  const [interests, setInterests] = useState<string[]>([]);
-  const [style, setStyle] = useState<OnboardingAnswers['learningStyle'] | null>(null);
+  const [classLevel, setClassLevel] = useState<number>(profile?.class_level ?? 10);
+  const [goal, setGoal] = useState<OnboardingAnswers['goal'] | null>(
+    (profile?.learning_goal as OnboardingAnswers['goal'] | null) ?? null,
+  );
+  const [interests, setInterests] = useState<string[]>(profile?.interests ?? []);
+  const [style, setStyle] = useState<OnboardingAnswers['learningStyle'] | null>(
+    (profile?.learning_style as OnboardingAnswers['learningStyle'] | null) ?? null,
+  );
   const [saving, setSaving] = useState(false);
 
   const firstName = profile?.full_name?.split(' ')[0] ?? 'there';
