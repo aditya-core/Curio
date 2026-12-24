@@ -101,7 +101,7 @@ Google requires this before any app can offer "Sign in with Google". Free, no cr
 Curio logs in through a **login relay** on your own backend (see "How the login works" below) — plain web pages only, no app deep links. Supabase must allow the relay address.
 
 1. Supabase → **Authentication** → **URL Configuration** (may be under **Settings**).
-2. **Site URL:** set to `curio://`
+2. **Site URL:** set to `http://YOUR-LAPTOP-IP:3000/auth/return` (the login relay — because Supabase sends *any* unmatched redirect here, this makes login succeed even if a Redirect URLs entry is missing or stale)
 3. **Redirect URLs** → **Add URL** → add BOTH of these (replace the IP with your laptop's current Wi-Fi IPv4 address — run `ipconfig` in PowerShell):
    ```
    http://YOUR-LAPTOP-IP:3000/auth/return

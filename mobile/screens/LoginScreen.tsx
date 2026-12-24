@@ -14,6 +14,16 @@ import { useToast } from '../components/Toast';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
+/**
+ * TEMP diagnostic (remove once phone login is verified): proves ON SCREEN which
+ * build is running and which login relay URL the app actually baked in. If this
+ * line is missing from the login screen, the pulled code is not running.
+ */
+function relayLabel(): string {
+  const base = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+  return base ? `login v2 · relay: ${base}/auth/return` : 'login v2 · EXPO_PUBLIC_API_URL not set!';
+}
+
 const VALUE_PROPS: { icon: IconName; text: string }[] = [
   { icon: 'book-outline', text: 'Grounded in NCERT — not guesswork' },
   { icon: 'chatbubbles-outline', text: 'Conversations, not lectures' },
@@ -94,6 +104,9 @@ export function LoginScreen() {
             </Pressable>
             <Text style={[typography.micro, { color: colors.textTertiary, textAlign: 'center', marginTop: spacing.lg, lineHeight: 16 }]}>
               By continuing you agree to Curio's Terms and Privacy Policy.{'\n'}Your data stays yours — we never sell it.
+            </Text>
+            <Text style={[typography.micro, { color: colors.textTertiary, textAlign: 'center', marginTop: spacing.sm }]}>
+              {relayLabel()}
             </Text>
           </>
         ) : (
