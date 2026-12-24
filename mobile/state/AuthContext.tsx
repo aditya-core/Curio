@@ -234,6 +234,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (error) throw error;
     if (!data.url) throw new Error('No OAuth URL returned by Supabase');
+    // auth-js >= 2.121 supports several PKCE flows at once; pass this flow's
+    // id to the exchange below so OUR stored verifier is used, never another's.
+    const flowId = data.flowId ?? undefined;
 
     // Open the browser WITHOUT waiting on a deep link back — that handoff is
     // exactly what some devices cannot do. The result arrives via the relay.
@@ -249,9 +252,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const code = await waitForLoginCode(apiBase, 180_000, () => browserClosed);
     WebBrowser.dismissBrowser().catch(() => {});
 
-    if (!code) throw new Error('Login was cancelled or timed out — please try again.');
+    if (!code) {
+      throw new Error(
+        `Login timed out. If the browser got stuck loading after the Google login, set Supabase → Authentication → URL Configuration → Site URL (and Redirect URLs) to: ${redirectTo}`,
+      );
+    }
 
-    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(
+      code,
+      flowId ? { flowId } : undefined,
+    );
     if (exchangeError) throw exchangeError;
     // onAuthStateChange above takes it from here → profile load → onboarding.
   }, []);
