@@ -12,6 +12,7 @@
  * Google login is being configured (docs/AUTH-SETUP.md).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -22,8 +23,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
-import type { Session } from '@supabase/supabase-js';
+import { AppState, Platform } from 'react-native';
+import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
 import { useSettings } from './SettingsContext';
 
@@ -35,27 +36,26 @@ import { useSettings } from './SettingsContext';
 async function waitForLoginCode(
   apiBase: string,
   timeoutMs: number,
-  wasBrowserClosed: () => boolean,
 ): Promise<string | null> {
   const startedAt = Date.now();
-  let closedAt: number | null = null;
   while (Date.now() - startedAt < timeoutMs) {
     await new Promise((r) => setTimeout(r, 2000));
+    const controller = new AbortController();
+    const requestTimeout = setTimeout(() => controller.abort(), 8000);
+    let response: Response;
     try {
-      const res = await fetch(`${apiBase}/auth/last-code`);
-      if (res.ok) {
-        const body = (await res.json()) as { code?: string | null };
-        if (body.code) return body.code;
-      }
+      response = await fetch(`${apiBase}/auth/last-code`, { signal: controller.signal });
     } catch {
-      // transient network hiccup — keep polling
+      // The app may briefly lose LAN connectivity while the browser is foregrounded.
+      continue;
+    } finally {
+      clearTimeout(requestTimeout);
     }
-    // If the user closed the browser tab and no code shows up shortly after,
-    // they cancelled — don't keep them staring at a spinner for minutes.
-    if (wasBrowserClosed()) {
-      if (closedAt === null) closedAt = Date.now();
-      else if (Date.now() - closedAt > 6000) return null;
+    if (!response.ok) {
+      throw new Error(`Login relay returned HTTP ${response.status}. Check EXPO_PUBLIC_API_URL.`);
     }
+    const body = (await response.json()) as { code?: string | null };
+    if (body.code) return body.code;
   }
   return null;
 }
@@ -111,10 +111,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   /* ---------- profile helpers ---------- */
 
-  const fetchProfile = useCallback(async (userId: string) => {
-    if (!supabase) return;
-    const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
-    if (mounted.current && data) setProfile(data as Profile);
+  const fetchProfile = useCallback(async (user: User): Promise<Profile> => {
+    if (!supabase) throw new Error('Supabase is not configured');
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (error) throw new Error(`Could not load your profile: ${error.message}`);
+
+    let loadedProfile = data as Profile | null;
+    if (!loadedProfile) {
+      const metadata = user.user_metadata ?? {};
+      const { data: createdProfile, error: createError } = await supabase
+        .from('profiles')
+        .upsert({
+          id: user.id,
+          email: user.email ?? null,
+          full_name:
+            typeof metadata.full_name === 'string'
+              ? metadata.full_name
+              : typeof metadata.name === 'string'
+                ? metadata.name
+                : null,
+          avatar_url:
+            typeof metadata.avatar_url === 'string'
+              ? metadata.avatar_url
+              : typeof metadata.picture === 'string'
+                ? metadata.picture
+                : null,
+          preferred_language: 'English',
+          onboarded: false,
+        })
+        .select('*')
+        .single();
+      if (createError) throw new Error(`Could not create your profile: ${createError.message}`);
+      loadedProfile = createdProfile as Profile;
+    }
+
+    if (mounted.current) setProfile(loadedProfile);
+    return loadedProfile;
   }, []);
 
   const syncClassLevel = useCallback(
@@ -136,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (supabase) {
           const { data } = await supabase.auth.getSession();
           setSession(data.session);
-          if (data.session?.user) await fetchProfile(data.session.user.id);
+          if (data.session?.user) await fetchProfile(data.session.user);
         } else {
           const raw = await AsyncStorage.getItem(DEMO_PROFILE_KEY);
           if (raw) {
@@ -144,6 +181,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setProfile(JSON.parse(raw) as Profile);
           }
         }
+      } catch (error) {
+        console.error('Could not restore the signed-in profile.', error);
       } finally {
         if (mounted.current) setLoading(false);
       }
@@ -160,15 +199,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession?.user) {
-        // Defer the profile fetch one tick: supabase-js invokes this callback
-        // while it is still processing the auth event, and updating state
-        // synchronously from inside it can trigger React warnings. The profile
-        // row may also be created by the DB trigger moments after signup, so
-        // fetch now and once more shortly after, in case the trigger is racing.
-        const userId = newSession.user.id;
+        // Defer profile loading until Supabase has finished its auth callback.
+        // fetchProfile creates the row if the database trigger has not yet run.
+        const user = newSession.user;
         setTimeout(() => {
-          void fetchProfile(userId);
-          setTimeout(() => void fetchProfile(userId), 1500);
+          void fetchProfile(user).catch((error: unknown) => {
+            console.error('Could not load the signed-in profile.', error);
+          });
         }, 0);
       } else {
         setProfile(null);
@@ -218,13 +255,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const redirectTo = `${apiBase}/auth/return`;
     console.log('LOGIN RELAY >>>', redirectTo);
+    const appReturnTo =
+      Platform.OS === 'web' ? null : makeRedirectUri();
 
     // Clear any stale one-time code from a previous attempt.
+    let resetResponse: Response;
     try {
-      await fetch(`${apiBase}/auth/reset`);
+      const resetUrl = new URL(`${apiBase}/auth/reset`);
+      if (appReturnTo) resetUrl.searchParams.set('return_to', appReturnTo);
+      resetResponse = await fetch(resetUrl.toString());
     } catch {
       throw new Error(
         `Cannot reach the Curio backend at ${apiBase}. Is "npm run dev" running in the backend folder — and does the IP in mobile/.env match your laptop's current Wi-Fi IP?`,
+      );
+    }
+    if (!resetResponse.ok) {
+      throw new Error(
+        `The Curio backend at ${apiBase} did not respond as expected (HTTP ${resetResponse.status}). Set EXPO_PUBLIC_API_URL to your laptop's backend address on port 3000.`,
       );
     }
 
@@ -238,23 +285,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // id to the exchange below so OUR stored verifier is used, never another's.
     const flowId = data.flowId ?? undefined;
 
-    // Open the browser WITHOUT waiting on a deep link back — that handoff is
-    // exactly what some devices cannot do. The result arrives via the relay.
-    let browserClosed = false;
-    WebBrowser.openBrowserAsync(data.url)
-      .then(() => {
-        browserClosed = true;
-      })
-      .catch(() => {
-        browserClosed = true;
-      });
-
-    const code = await waitForLoginCode(apiBase, 180_000, () => browserClosed);
-    WebBrowser.dismissBrowser().catch(() => {});
+    // Android resolves openBrowserAsync as soon as Chrome opens, while iOS
+    // may wait for it to close. Start polling independently of that promise.
+    let browserOpenError: unknown;
+    void WebBrowser.openBrowserAsync(data.url).catch((error: unknown) => {
+      browserOpenError = error;
+    });
+    const code = await waitForLoginCode(apiBase, 180_000);
 
     if (!code) {
+      if (browserOpenError instanceof Error) throw browserOpenError;
       throw new Error(
-        `Login timed out. If the browser got stuck loading after the Google login, set Supabase → Authentication → URL Configuration → Site URL (and Redirect URLs) to: ${redirectTo}`,
+        `Login timed out or was cancelled. Confirm Supabase → Authentication → URL Configuration allows this exact redirect URL: ${redirectTo}, then try again.`,
       );
     }
 
@@ -263,6 +305,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       flowId ? { flowId } : undefined,
     );
     if (exchangeError) throw exchangeError;
+    const ackController = new AbortController();
+    const ackTimeout = setTimeout(() => ackController.abort(), 5000);
+    try {
+      const ackResponse = await fetch(`${apiBase}/auth/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+        signal: ackController.signal,
+      });
+      if (!ackResponse.ok) {
+        console.warn(`Could not acknowledge the completed login relay (HTTP ${ackResponse.status}).`);
+      }
+    } catch (error) {
+      console.warn('Could not acknowledge the completed login relay.', error);
+    } finally {
+      clearTimeout(ackTimeout);
+    }
     // onAuthStateChange above takes it from here → profile load → onboarding.
   }, []);
 
@@ -322,8 +381,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const saveOnboarding = useCallback(
     async (answers: OnboardingAnswers) => {
-      const current = profile;
-      if (!current) throw new Error('No profile loaded');
+      const current = profile ?? (session?.user ? await fetchProfile(session.user) : null);
+      if (!current) throw new Error('No signed-in user is available. Please sign in again.');
       const next: Profile = {
         ...current,
         class_level: answers.classLevel,
@@ -335,13 +394,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await persistProfile(next);
       syncClassLevel(answers);
     },
-    [profile, persistProfile, syncClassLevel],
+    [profile, session, fetchProfile, persistProfile, syncClassLevel],
   );
 
   const skipOnboarding = useCallback(async () => {
-    if (!profile) return;
-    await persistProfile({ ...profile, onboarded: true });
-  }, [profile, persistProfile]);
+    const current = profile ?? (session?.user ? await fetchProfile(session.user) : null);
+    if (!current) throw new Error('No signed-in user is available. Please sign in again.');
+    await persistProfile({ ...current, onboarded: true });
+  }, [profile, session, fetchProfile, persistProfile]);
 
   const value: AuthContextValue = {
     loading,

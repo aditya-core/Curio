@@ -48,6 +48,14 @@ Then: left sidebar → **Table Editor** → you should see: `profiles`, `textboo
 
 > If you see an error mentioning `vector`: enable it — **Database → Extensions** → search `vector` → enable → re-run the SQL.
 
+**If Google login already created your user but the app reports `permission denied for table profiles`:**
+In Supabase **SQL Editor**, run:
+```sql
+grant usage on schema public to authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+```
+These grants let signed-in users access the table; the existing Row Level Security policies still limit them to their own profile. No app restart or Google settings change is needed.
+
 ---
 
 ## STEP 3 — Get your Supabase keys (2 min)
@@ -98,7 +106,7 @@ Google requires this before any app can offer "Sign in with Google". Free, no cr
 
 ## STEP 6 — Allow the app to receive the login (2 min)
 
-Curio logs in through a **login relay** on your own backend (see "How the login works" below) — plain web pages only, no app deep links. Supabase must allow the relay address.
+Curio logs in through a **login relay** on your own backend (see "How the login works" below). Supabase sends the OAuth code to the relay over HTTP; the success page then uses the app link only to reopen Curio.
 
 1. Supabase → **Authentication** → **URL Configuration** (may be under **Settings**).
 2. **Site URL:** set to `http://YOUR-LAPTOP-IP:3000/auth/return` (the login relay — because Supabase sends *any* unmatched redirect here, this makes login succeed even if a Redirect URLs entry is missing or stale)
@@ -117,16 +125,16 @@ The classic mobile OAuth flow needs the OS to hand the login redirect back into 
 
 1. The app asks Supabase for a Google sign-in URL whose `redirectTo` is **your backend**: `http://<laptop-ip>:3000/auth/return`.
 2. The browser opens → Google login → Supabase redirects the browser to that **plain http page** — every browser can open it.
-3. The backend shows "✅ You are signed in!" and stores the one-time `?code=`.
-4. The app polls `GET /auth/last-code`, gets the code, and calls `exchangeCodeForSession(code)` (PKCE — the code is useless without the `code_verifier` that only the app holds).
+3. The backend shows "✅ You are signed in!" and temporarily stores the `?code=`.
+4. The app polls `GET /auth/last-code` until it gets the code, exchanges it with `exchangeCodeForSession(code)` (PKCE — the code is useless without the `code_verifier` that only the app holds), then acknowledges the exchange. A dropped poll does not consume the code.
 
-Requirements: the backend must be running (`npm run dev` in `backend/`) whenever you log in, and `EXPO_PUBLIC_API_URL` in `mobile/.env` must match your laptop's current IP. The relay routes are **dev-only** and are removed/replaced when the standalone APK ships (Milestone 7), where the registered `curio://` scheme works natively.
+Requirements: the backend must be running (`npm run dev` in `backend/`) whenever you log in, and `EXPO_PUBLIC_API_URL` in `mobile/.env.local` or `mobile/.env` must point to your laptop's current Wi-Fi IP on port `3000` (not Expo's port `8081`). The relay routes are **dev-only** and are removed/replaced when the standalone APK ships (Milestone 7).
 
 ---
 
 ## STEP 7 — Put the keys in the right files (3 min)
 
-**In `Curio\mobile\.env`** (create it — copy from `.env.example` if missing):
+**In `Curio\mobile\.env.local`** (or `.env`; create it if missing):
 ```
 EXPO_PUBLIC_API_URL=http://YOUR-LAPTOP-IP:3000
 EXPO_PUBLIC_SUPABASE_URL=https://abcdefgh.supabase.co
@@ -166,7 +174,7 @@ npx expo start -c
 2. You should see the **Curio login screen** — NOT the chat page ✅ (this was the whole point).
 3. Tap **Continue with Google** → browser opens → pick your Google account.
    - If Google says "app hasn't been verified": click **Continue** (it's in testing mode — you're the test user from Step 4.3).
-4. Browser closes → you're back in Curio → **4 onboarding questions** appear.
+4. The relay returns you to Curio → **4 onboarding questions** appear. If **Return to Curio** does not reopen the app, use Android **Back** to return to Curio; the app keeps polling for the completed login.
 5. Answer them → **Start exploring** → you land in the chat app.
 
 **✅ VERIFY THE DATA SAVED (this is the magic moment):**
@@ -184,6 +192,7 @@ Supabase → **Table Editor** → `profiles` → you should see **your row** wit
 | "Login was cancelled or timed out" | Google login not finished within 3 minutes, or the browser tab closed early → try again |
 | Google error `redirect_uri_mismatch` | Step 4 redirect URI typo → must be exactly `https://PROJECT-REF.supabase.co/auth/v1/callback` |
 | "app hasn't been verified" | Expected in Testing mode → click Continue (or add yourself as test user in Step 4.3) |
+| `permission denied for table profiles` | Run the two `GRANT` statements from Step 2 in Supabase SQL Editor; RLS remains enabled |
 | Signed in but profile row missing | SQL from Step 2 didn't run → re-run `schema.sql` |
 | Chat answers not personalised | Backend can't verify the token → check `SUPABASE_URL` + `SERVICE_ROLE_KEY` in `backend/.env`, restart backend |
 

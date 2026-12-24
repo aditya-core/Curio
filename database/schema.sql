@@ -42,6 +42,12 @@ drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
   for update using (auth.uid() = id);
 
+-- RLS filters rows but does not grant table privileges. The mobile app uses
+-- the authenticated role, so grant only the operations it needs; the policies
+-- above still restrict every operation to the signed-in user's own row.
+grant usage on schema public to authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- handle_new_user: runs INSIDE Postgres the moment a Google signup happens.
 -- Saves name/email/avatar from Google into public.profiles automatically.
