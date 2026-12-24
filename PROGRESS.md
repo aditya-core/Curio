@@ -31,6 +31,7 @@
 
 - Full ChatGPT/DeepSeek-class UI: drawer history + bottom tabs (Chat/Explore/Library/Profile), mode selector, streaming states, attachments, dark mode, Inter type scale, one accent.
 - See `docs/DESIGN.md` for the complete spec (tokens, components, states, wired-vs-staged).
+- [ ] **M2.7 — Plans + answers live:** Free (3 questions/day) · Go (60/day, recommended) · Pro (200/day), shown in Profile → Subscription with today's usage. Limits enforced on the backend only (`backend/src/services/plans.ts`); chat requires sign-in when Supabase is configured; usage recorded per answered question (IST day). Class level removed from Personalization. `/health` now reports AI + account configuration (no secrets). ← **CODE DONE, needs: run `database/003_plans_and_usage.sql` in Supabase, then phone test. Paid plans are set by hand until store billing (M7).**
 - [ ] **M3 — Grounded RAG:** Class 10 History ingested; answers cite real passages; source cards show Class · Subject · Chapter · Pages.
 - [ ] **M4 — Conversation:** Follow-ups ("Why did they do that?") understood via query rewriting + history window.
 - [ ] **M5 — Boundaries:** Off-topic redirect + insufficient-context abstention working.
@@ -50,6 +51,7 @@
 | 2026-12-22 | Repo foundation: README, ARCHITECTURE, SETUP, schema, env templates | Docs only |
 | 2026-12-22 | Phase 1 scaffold: Expo mobile app (chat UI) + backend stub (`/health`, `/api/chat`) | Typecheck ✅, backend curl ✅, phone test pending |
 | 2026-12-22 | **M1 verified on physical phone** (UI, chips, send, mock reply) | ✅ Phone |
+| 2026-12-24 | M2.7 code: plans catalogue + daily limits (backend-enforced), usage ledger, sign-in required when Supabase configured, plan cards in Profile, class level removed from Personalization | mobile tsc ✅, backend tsc ✅, expo export android ✅, SQL parses ✅, IST day-boundary tests ✅, auth fail-closed curl ✅; live Gemini + phone test pending |
 | 2026-12-22 | M2.6 code: chat persistence (device + account sync), owner-only chat RLS/GRANTs (002), honest Profile screen, editable onboarding, custom instructions → backend, temp login diagnostics removed | mobile tsc ✅, backend tsc ✅, expo export android ✅, SQL parses ✅, backend validation curl ✅; phone test pending |
 | 2026-12-22 | M2 code: Gemini service + chat route with history mapping, config-driven model, missing-key guard | Typecheck ✅, curl error paths ✅, real Gemini reply pending user key |
 | 2026-12-22 | **Full UI/UX design system + all screens** (drawer history, tabs, mode selector, streaming/stop, attachments, dark mode, Inter, source cards) per design brief | Typecheck ✅, Android bundle ✅ (`expo export`) |

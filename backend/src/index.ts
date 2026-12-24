@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { chatRouter } from './routes/chat.js';
+import { plansRouter } from './routes/plans.js';
+import { getAdmin } from './services/supabaseAdmin.js';
 
 const app = express();
 app.use(cors());
@@ -9,7 +11,17 @@ app.use(express.json({ limit: '1mb' }));
 
 // Health check — Milestone 2 verification: GET /health → {"status":"ok"}
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'curio-backend', version: '0.1.0' });
+  // Reports WHAT is configured, never the secret values themselves.
+  res.json({
+    status: 'ok',
+    service: 'curio-backend',
+    version: '0.1.0',
+    ai: {
+      geminiKeySet: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'your-gemini-api-key-here',
+      model: process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite',
+    },
+    accounts: { supabaseConfigured: !!getAdmin(), limitsEnforced: !!getAdmin() },
+  });
 });
 
 /* ---------------------------------------------------------------------------
@@ -154,6 +166,7 @@ app.post('/auth/complete', (req, res) => {
 
 // Chat endpoint — real Gemini wiring (Milestone 2). RAG lands in Milestone 3.
 app.use(chatRouter);
+app.use(plansRouter);
 
 const PORT = Number(process.env.PORT ?? 3000);
 app.listen(PORT, '0.0.0.0', () => {

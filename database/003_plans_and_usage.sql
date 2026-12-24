@@ -1,0 +1,46 @@
+-- ===========================================================================
+-- Curio · 003 · Plans (Free / Go / Pro) and daily usage limits
+-- ===========================================================================
+-- Safe to run more than once. Additive only.
+--
+-- Design rule: the APP must never be able to change its own plan or count.
+-- Both tables are backend-only (service role). RLS is on with NO policies,
+-- and anon/authenticated get no privileges at all.
+--
+-- No row in user_plans = Free plan (the default).
+-- ===========================================================================
+
+-- 1) Which plan each user is on -----------------------------------------------
+create table if not exists public.user_plans (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  plan       text not null default 'free' check (plan in ('free', 'go', 'pro')),
+  updated_at timestamptz not null default now()
+);
+
+-- 2) One row per answered question, used to count today's usage ---------------
+create table if not exists public.usage_events (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  kind       text not null default 'chat',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists usage_events_user_day_idx
+  on public.usage_events (user_id, created_at desc);
+
+-- 3) Lock them down: backend only -------------------------------------------
+alter table public.user_plans   enable row level security;
+alter table public.usage_events enable row level security;
+
+revoke all on public.user_plans   from anon, authenticated;
+revoke all on public.usage_events from anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Testing a plan by hand (Supabase → SQL Editor). Replace the UUID with your
+-- user id from Authentication → Users. Paid plans are sold by the app store
+-- later; until then this is how a plan is set.
+--
+--   insert into public.user_plans (user_id, plan)
+--   values ('YOUR-USER-UUID', 'go')
+--   on conflict (user_id) do update set plan = excluded.plan, updated_at = now();
+-- ---------------------------------------------------------------------------
