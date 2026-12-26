@@ -35,6 +35,12 @@ alter table public.usage_events enable row level security;
 revoke all on public.user_plans   from anon, authenticated;
 revoke all on public.usage_events from anon, authenticated;
 
+-- The backend connects with the service_role key. Give it explicit access so
+-- the plan tables work even if default privileges differ on this project.
+grant select, insert, update, delete on public.user_plans   to service_role;
+grant select, insert, update, delete on public.usage_events to service_role;
+grant usage, select on sequence public.usage_events_id_seq  to service_role;
+
 -- ---------------------------------------------------------------------------
 -- Testing a plan by hand (Supabase → SQL Editor). Replace the UUID with your
 -- user id from Authentication → Users. Paid plans are sold by the app store

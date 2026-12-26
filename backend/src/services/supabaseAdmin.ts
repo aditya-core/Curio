@@ -12,6 +12,33 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 let cached: SupabaseClient | null = null;
 let attempted = false;
 
+/**
+ * What kind of key is in SUPABASE_SERVICE_ROLE_KEY?
+ *   'service_role' → correct (full backend access)
+ *   'anon' / 'publishable' → WRONG key for the backend (public key)
+ *   'secret' → new-style secret key, correct
+ *   null → not set / unrecognised
+ * Only the role NAME is returned, never the key.
+ */
+export function serviceKeyRole(): 'service_role' | 'anon' | 'publishable' | 'secret' | 'unknown' | null {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+  if (!key || key.includes('your-')) return null;
+  if (key.startsWith('sb_publishable_')) return 'publishable';
+  if (key.startsWith('sb_secret_')) return 'secret';
+  const parts = key.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as { role?: string };
+      if (payload.role === 'service_role') return 'service_role';
+      if (payload.role === 'anon') return 'anon';
+      return 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+  return 'unknown';
+}
+
 /** Service-role client, or null when Supabase is not configured. Backend only. */
 export function getAdmin(): SupabaseClient | null {
   if (attempted) return cached;
