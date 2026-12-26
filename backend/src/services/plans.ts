@@ -27,9 +27,10 @@ const UNAVAILABLE_MESSAGE = 'Could not check your plan. Try again in a moment.';
 /** Postgres error 42P01 = "relation does not exist" → the SQL file was never run. */
 function toPlanStoreError(err: { code?: string; message?: string }): PlanStoreError {
   console.error('Plan store error:', err.code ?? '', err.message ?? err);
-  return err.code === '42P01'
-    ? new PlanStoreError('setup', SETUP_MESSAGE)
-    : new PlanStoreError('unavailable', UNAVAILABLE_MESSAGE);
+  if (err.code === '42P01') return new PlanStoreError('setup', SETUP_MESSAGE);
+  // Show the real reason on the phone so it can be fixed in one step.
+  const detail = [err.code, err.message].filter(Boolean).join(': ');
+  return new PlanStoreError('unavailable', detail ? `${UNAVAILABLE_MESSAGE} Reason: ${detail}` : UNAVAILABLE_MESSAGE);
 }
 
 export interface PlanInfo {

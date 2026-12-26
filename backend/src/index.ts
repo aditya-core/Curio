@@ -1,9 +1,17 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import { chatRouter } from './routes/chat.js';
 import { plansRouter } from './routes/plans.js';
 import { getAdmin } from './services/supabaseAdmin.js';
+
+// Load backend/.env (and .env.local) from THIS folder, whatever folder the
+// server is started from. Fixes "keys missing" when run from the repo root.
+const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: resolve(backendDir, '.env.local') });
+dotenv.config({ path: resolve(backendDir, '.env') });
 
 const app = express();
 app.use(cors());
