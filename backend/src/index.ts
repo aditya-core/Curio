@@ -5,7 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import { chatRouter } from './routes/chat.js';
 import { plansRouter } from './routes/plans.js';
-import { getAdmin } from './services/supabaseAdmin.js';
+import { getAdmin, serviceKeyRole as serviceKeyRoleName } from './services/supabaseAdmin.js';
 
 // Load backend/.env (and .env.local) from THIS folder, whatever folder the
 // server is started from. Fixes "keys missing" when run from the repo root.
@@ -38,7 +38,7 @@ app.get('/health', async (_req, res) => {
       geminiKeySet: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'your-gemini-api-key-here',
       model: process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite',
     },
-    accounts: { supabaseConfigured: !!admin, limitsEnforced: !!admin, database },
+    accounts: { supabaseConfigured: !!admin, limitsEnforced: !!admin, serviceKeyRole: serviceKeyRoleName(), database },
   });
 });
 

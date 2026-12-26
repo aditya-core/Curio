@@ -7,7 +7,7 @@
  * "Day" means the Indian calendar day (midnight IST), since Curio's students
  * are in India.
  */
-import { getAdmin } from './supabaseAdmin.js';
+import { getAdmin, serviceKeyRole } from './supabaseAdmin.js';
 
 export type PlanKey = 'free' | 'go' | 'pro';
 
@@ -28,6 +28,14 @@ const UNAVAILABLE_MESSAGE = 'Could not check your plan. Try again in a moment.';
 function toPlanStoreError(err: { code?: string; message?: string }): PlanStoreError {
   console.error('Plan store error:', err.code ?? '', err.message ?? err);
   if (err.code === '42P01') return new PlanStoreError('setup', SETUP_MESSAGE);
+  if (err.code === '42501') {
+    return new PlanStoreError(
+      'setup',
+      serviceKeyRole() === 'anon' || serviceKeyRole() === 'publishable'
+        ? 'Wrong key in backend/.env: SUPABASE_SERVICE_ROLE_KEY holds the public (anon) key. Replace it with the service_role secret key from Supabase → Project Settings → API, then restart the backend.'
+        : 'Permission denied on the plan tables. Run database/003_plans_and_usage.sql in Supabase (it grants the backend access), then try again.',
+    );
+  }
   // Show the real reason on the phone so it can be fixed in one step.
   const detail = [err.code, err.message].filter(Boolean).join(': ');
   return new PlanStoreError('unavailable', detail ? `${UNAVAILABLE_MESSAGE} Reason: ${detail}` : UNAVAILABLE_MESSAGE);
