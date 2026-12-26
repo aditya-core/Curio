@@ -10,7 +10,7 @@
  */
 import { Router } from 'express';
 import { getAdmin, getPersonalisationFromToken, verifyUserId } from '../services/supabaseAdmin.js';
-import { getPlanState, recordUsage } from '../services/plans.js';
+import { PlanStoreError, getPlanState, recordUsage } from '../services/plans.js';
 import { ConfigError, generateChatReply, type HistoryTurn } from '../services/gemini.js';
 
 export const chatRouter = Router();
@@ -52,12 +52,16 @@ chatRouter.post('/api/chat', async (req, res) => {
     if (!userId) {
       return res.status(401).json({ error: 'sign_in_required', message: 'Please sign in to ask Curio questions.' });
     }
-    const state = await getPlanState(userId).catch((e) => {
-      console.error('Plan lookup failed:', e);
-      return null;
-    });
-    if (!state) {
-      return res.status(503).json({ error: 'plan_unavailable', message: 'Could not check your plan. Try again in a moment.' });
+    let state;
+    try {
+      state = await getPlanState(userId);
+    } catch (e) {
+      // Fail closed: no plan check → no answer. The message says what to fix.
+      const setup = e instanceof PlanStoreError && e.kind === 'setup';
+      return res.status(503).json({
+        error: setup ? 'database_setup' : 'plan_unavailable',
+        message: e instanceof Error ? e.message : 'Could not check your plan. Try again in a moment.',
+      });
     }
     if (state.remaining <= 0) {
       return res.status(429).json({

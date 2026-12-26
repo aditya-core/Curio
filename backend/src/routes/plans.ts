@@ -5,7 +5,7 @@
  */
 import { Router } from 'express';
 import { getAdmin, verifyUserId } from '../services/supabaseAdmin.js';
-import { PLANS, getPlanState } from '../services/plans.js';
+import { PLANS, PlanStoreError, getPlanState } from '../services/plans.js';
 
 export const plansRouter = Router();
 
@@ -23,7 +23,8 @@ plansRouter.get('/api/me/plan', async (req, res) => {
   try {
     return res.json(await getPlanState(userId));
   } catch (err) {
-    console.error('Plan lookup failed:', err);
-    return res.status(503).json({ error: 'plan_unavailable' });
+    const message = err instanceof Error ? err.message : 'Could not check your plan.';
+    const error = err instanceof PlanStoreError && err.kind === 'setup' ? 'database_setup' : 'plan_unavailable';
+    return res.status(503).json({ error, message });
   }
 });

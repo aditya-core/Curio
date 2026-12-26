@@ -7,6 +7,8 @@ import { chatRouter } from './routes/chat.js';
 import { plansRouter } from './routes/plans.js';
 import { getAdmin } from './services/supabaseAdmin.js';
 
+// Load backend/.env (and .env.local) from THIS folder, whatever folder the
+// server is started from. Fixes "keys missing" when run from the repo root.
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: resolve(backendDir, '.env.local') });
 dotenv.config({ path: resolve(backendDir, '.env') });
@@ -16,7 +18,17 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 // Health check — Milestone 2 verification: GET /health → {"status":"ok"}
-app.get('/health', (_req, res) => {
+app.get('/health', async (_req, res) => {
+  const admin = getAdmin();
+  let database = 'not_configured';
+  if (admin) {
+    const { error } = await admin.from('user_plans').select('user_id').limit(1);
+    database = !error
+      ? 'ok'
+      : error.code === '42P01'
+        ? 'setup_needed: run database/003_plans_and_usage.sql in Supabase'
+        : `error: ${error.message}`;
+  }
   // Reports WHAT is configured, never the secret values themselves.
   res.json({
     status: 'ok',
@@ -26,7 +38,7 @@ app.get('/health', (_req, res) => {
       geminiKeySet: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'your-gemini-api-key-here',
       model: process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite',
     },
-    accounts: { supabaseConfigured: !!getAdmin(), limitsEnforced: !!getAdmin() },
+    accounts: { supabaseConfigured: !!admin, limitsEnforced: !!admin, database },
   });
 });
 

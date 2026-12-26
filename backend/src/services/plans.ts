@@ -11,6 +11,28 @@ import { getAdmin } from './supabaseAdmin.js';
 
 export type PlanKey = 'free' | 'go' | 'pro';
 
+/** A plan-store failure with a message the student or operator can act on. */
+export class PlanStoreError extends Error {
+  kind: 'setup' | 'unavailable';
+  constructor(kind: 'setup' | 'unavailable', message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const SETUP_MESSAGE =
+  'Database setup is incomplete. In Supabase → SQL Editor, run database/003_plans_and_usage.sql, then try again.';
+const UNAVAILABLE_MESSAGE = 'Could not check your plan. Try again in a moment.';
+
+/** Postgres error 42P01 = "relation does not exist" → the SQL file was never run. */
+function toPlanStoreError(err: { code?: string; message?: string }): PlanStoreError {
+  console.error('Plan store error:', err.code ?? '', err.message ?? err);
+  if (err.code === '42P01') return new PlanStoreError('setup', SETUP_MESSAGE);
+  // Show the real reason on the phone so it can be fixed in one step.
+  const detail = [err.code, err.message].filter(Boolean).join(': ');
+  return new PlanStoreError('unavailable', detail ? `${UNAVAILABLE_MESSAGE} Reason: ${detail}` : UNAVAILABLE_MESSAGE);
+}
+
 export interface PlanInfo {
   key: PlanKey;
   name: string;
@@ -75,7 +97,7 @@ export async function getPlanState(userId: string): Promise<PlanState> {
     .select('plan')
     .eq('user_id', userId)
     .maybeSingle();
-  if (planErr) throw planErr;
+  if (planErr) throw toPlanStoreError(planErr);
 
   const plan: PlanKey = row?.plan === 'go' || row?.plan === 'pro' ? row.plan : 'free';
 
@@ -84,7 +106,7 @@ export async function getPlanState(userId: string): Promise<PlanState> {
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
     .gte('created_at', startOfIstDay().toISOString());
-  if (usageErr) throw usageErr;
+  if (usageErr) throw toPlanStoreError(usageErr);
 
   const used = count ?? 0;
   const limit = PLANS[plan].dailyQuestions;
