@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import type { DrawerNavigationProp } from '@react-navigation/drawer';
 import { useNavigation } from '@react-navigation/native';
-import { Avatar, Card, Row, ScreenHeader, SectionTitle } from '../components/ui';
+import { Avatar, Card, IconButton, Row, ScreenHeader, SectionTitle } from '../components/ui';
 import { PlanPicker } from '../components/PlanPicker';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../state/AuthContext';
@@ -71,7 +71,18 @@ export function ProfileScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenHeader title="Profile" onMenu={() => navigation.openDrawer()} />
+      <ScreenHeader
+        title="Profile"
+        onMenu={() => navigation.openDrawer()}
+        right={
+          <IconButton
+            name="close"
+            accessibilityLabel="Back to chat"
+            color={colors.textPrimary}
+            onPress={() => navigation.navigate('Main', { screen: 'ChatTab' })}
+          />
+        }
+      />
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xxxl * 2 }}>
         {/* Account */}
         <View style={styles.profileRow}>

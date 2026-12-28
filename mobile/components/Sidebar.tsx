@@ -28,6 +28,8 @@ import { useToast } from './Toast';
 type IconName = keyof typeof Ionicons.glyphMap;
 
 export function Sidebar(props: DrawerContentComponentProps) {
+  // Chat actions must bring the chat screen back, even when Profile (or another drawer screen) is showing.
+  const goToChat = () => props.navigation.navigate('Main', { screen: 'ChatTab' });
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const toast = useToast();
@@ -66,6 +68,7 @@ export function Sidebar(props: DrawerContentComponentProps) {
   const open = (id: string) => {
     openConversation(id);
     props.navigation.closeDrawer();
+    goToChat();
   };
 
   const sections: { title: string; items: ConversationMeta[] }[] = [
@@ -136,6 +139,7 @@ export function Sidebar(props: DrawerContentComponentProps) {
         onPress={() => {
           newConversation();
           props.navigation.closeDrawer();
+          goToChat();
         }}
         style={({ pressed }) => [
           styles.newChat,
