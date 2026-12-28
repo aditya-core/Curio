@@ -58,7 +58,7 @@ function MainTabs() {
         },
       })}
     >
-      <Tab.Screen name="ChatTab" component={ChatScreen} options={{ title: 'Chat' }} />
+      <Tab.Screen name="ChatTab" component={ChatScreen} options={{ title: 'Learn' }} />
       <Tab.Screen name="ExploreTab" component={ExploreScreen} options={{ title: 'Explore' }} />
       <Tab.Screen name="LibraryTab" component={LibraryScreen} options={{ title: 'Library' }} />
       <Tab.Screen name="ProgressTab" component={ProgressScreen} options={{ title: 'Progress' }} />
