@@ -22,7 +22,8 @@ export function ProgressRing({
   const clamped = Math.max(0, Math.min(1, progress));
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={StyleSheet.absoluteFill} rotation="-90" origin={`${size / 2}, ${size / 2}`}>
+      {/* Rotate with a plain SVG transform: react-native-svg's numeric-only props crash on Android when given strings. */}
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={track} strokeWidth={stroke} fill="none" />
         <Circle
           cx={size / 2}
@@ -33,6 +34,7 @@ export function ProgressRing({
           fill="none"
           strokeLinecap="round"
           strokeDasharray={`${c * clamped} ${c}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </Svg>
       <View style={{ alignItems: 'center' }}>{children ?? <Text />}</View>
