@@ -27,3 +27,6 @@ ingestion/pdfs/*.pdf
 # Misc
 *.log
 npm-debug.log*
+
+# NCERT source text and generated chunk files: local only, never in Git
+data/
