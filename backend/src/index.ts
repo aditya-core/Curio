@@ -5,6 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import { chatRouter } from './routes/chat.js';
 import { plansRouter } from './routes/plans.js';
+import { progressRouter } from './routes/progress.js';
 import { getAdmin, serviceKeyRole as serviceKeyRoleName } from './services/supabaseAdmin.js';
 
 // Load backend/.env (and .env.local) from THIS folder, whatever folder the
@@ -185,6 +186,7 @@ app.post('/auth/complete', (req, res) => {
 // Chat endpoint — real Gemini wiring (Milestone 2). RAG lands in Milestone 3.
 app.use(chatRouter);
 app.use(plansRouter);
+app.use(progressRouter);
 
 const PORT = Number(process.env.PORT ?? 3000);
 app.listen(PORT, '0.0.0.0', () => {

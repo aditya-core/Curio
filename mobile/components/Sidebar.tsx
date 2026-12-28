@@ -168,7 +168,7 @@ export function Sidebar(props: DrawerContentComponentProps) {
         <Pressable
           onPress={() => {
             props.navigation.closeDrawer();
-            props.navigation.getParent()?.navigate('ProfileTab');
+            props.navigation.navigate('ProfileScreen');
           }}
           style={({ pressed }) => [styles.profile, { backgroundColor: pressed ? colors.fill : 'transparent' }]}
         >

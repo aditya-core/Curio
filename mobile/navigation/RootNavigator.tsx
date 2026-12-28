@@ -15,6 +15,7 @@ import { ChatScreen } from '../screens/ChatScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { ProgressScreen } from '../screens/ProgressScreen';
 import { useAuth } from '../state/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { fontFamilies } from '../theme/tokens';
@@ -51,7 +52,7 @@ function MainTabs() {
             ChatTab: focused ? 'chatbubble' : 'chatbubble-outline',
             ExploreTab: focused ? 'compass' : 'compass-outline',
             LibraryTab: focused ? 'folder' : 'folder-outline',
-            ProfileTab: focused ? 'person' : 'person-outline',
+            ProgressTab: focused ? 'stats-chart' : 'stats-chart-outline',
           };
           return <Ionicons name={map[route.name]} size={21} color={color} />;
         },
@@ -60,7 +61,7 @@ function MainTabs() {
       <Tab.Screen name="ChatTab" component={ChatScreen} options={{ title: 'Chat' }} />
       <Tab.Screen name="ExploreTab" component={ExploreScreen} options={{ title: 'Explore' }} />
       <Tab.Screen name="LibraryTab" component={LibraryScreen} options={{ title: 'Library' }} />
-      <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ title: 'Profile' }} />
+      <Tab.Screen name="ProgressTab" component={ProgressScreen} options={{ title: 'Progress' }} />
     </Tab.Navigator>
   );
 }
@@ -81,6 +82,8 @@ function MainApp() {
       }}
     >
       <Drawer.Screen name="Main" component={MainTabs} />
+      {/* Profile lives behind the hamburger (profile name / gear), not in the tab bar */}
+      <Drawer.Screen name="ProfileScreen" component={ProfileScreen} options={{ title: 'Profile' }} />
     </Drawer.Navigator>
   );
 }

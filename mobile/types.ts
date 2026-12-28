@@ -51,3 +51,30 @@ export interface PlanState {
   remaining: number;
   resetsAt: string | null;
 }
+
+/** Study progress for the signed-in user (GET /api/progress). */
+export interface ProgressData {
+  today: { minutes: number; goalMinutes: number };
+  streak: { days: number; freezesUsedThisWeek: number };
+  totalMinutes: number;
+  weekMinutes: number;
+  heatmap: { day: string; minutes: number }[];
+  trend: { day: string; minutes: number }[];
+  subjects: { subject: string; minutes: number }[];
+  topics: { subject: string; topic: string; minutes: number; published: boolean }[];
+}
+
+/** An Explore topic (GET /api/explore). */
+export interface ExploreTopic {
+  subject: string;
+  topic: string;
+  source: 'auto' | 'admin';
+  note: string | null;
+  learners?: number;
+  minutes?: number;
+}
+
+export interface ExploreData {
+  curated: ExploreTopic[];
+  popular: ExploreTopic[];
+}

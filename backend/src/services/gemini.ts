@@ -96,3 +96,32 @@ export async function generateChatReply(
   }
   return answer;
 }
+
+export const STUDY_SUBJECTS = ['History', 'Geography', 'Political Science', 'Other'] as const;
+
+/**
+ * Classify one study session into a subject and a short topic (e.g. "Non-Cooperation Movement").
+ * Returns null if Gemini is unavailable or the answer is not usable — the caller falls back safely.
+ */
+export async function classifyStudyTopic(title: string, question: string): Promise<{ subject: string; topic: string } | null> {
+  try {
+    const ai = getClient();
+    const prompt =
+      `Classify this study conversation from an Indian school student.\n` +
+      `Return JSON only: {"subject": one of ${JSON.stringify(STUDY_SUBJECTS)}, "topic": a specific 2-5 word textbook topic in English}.\n` +
+      `Use "Other" for anything not History, Geography or Political Science. Keep the topic specific (e.g. "Non-Cooperation Movement", not "History").\n` +
+      `Conversation title: ${title.slice(0, 200)}\nFirst question: ${question.slice(0, 500)}`;
+    const result = await ai.models.generateContent({
+      model: CHAT_MODEL,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      config: { responseMimeType: 'application/json' },
+    });
+    const parsed = JSON.parse(result.text ?? '{}') as { subject?: unknown; topic?: unknown };
+    if (typeof parsed.subject !== 'string' || typeof parsed.topic !== 'string') return null;
+    const subject = (STUDY_SUBJECTS as readonly string[]).includes(parsed.subject) ? parsed.subject : 'Other';
+    return { subject, topic: parsed.topic };
+  } catch (err) {
+    console.error('Topic classification failed (using fallback):', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
