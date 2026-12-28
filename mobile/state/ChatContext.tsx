@@ -15,6 +15,7 @@
  *        → completed | stopped (partial text kept, marked) | error (retry offered)
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import {
   createContext,
   useCallback,
@@ -25,7 +26,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, sendChatMessage, type Attachment } from '../services/api';
+import { ApiError, recordStudySession, sendChatMessage, type Attachment } from '../services/api';
 import { supabase } from '../services/supabase';
 import type { Source } from '../types';
 import { useAuth } from './AuthContext';
@@ -117,6 +118,66 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const abortRef = useRef<AbortController | null>(null);
   const streamsRef = useRef<Set<string>>(new Set());
   const dirtyRef = useRef<Set<string>>(new Set()); // conversations waiting to sync to cloud
+
+  // ---- Study session tracking (M-progress) ----------------------------------
+  // A session = active time in one conversation. It starts with your first
+  // message there, ends after 5 min of no activity, when you switch chats, or
+  // when the app goes to the background. Saved to the backend, which classifies
+  // the topic and publishes it to Explore at 2+ hours.
+  const SESSION_IDLE_MS = 5 * 60_000;
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = session?.access_token ?? null;
+  const trackedRef = useRef<{
+    convoId: string;
+    title: string;
+    firstQuestion: string;
+    startedAt: number;
+    lastActivityAt: number;
+  } | null>(null);
+
+  const closeTrackedSession = useCallback(() => {
+    const s = trackedRef.current;
+    trackedRef.current = null;
+    const token = tokenRef.current;
+    if (!s || !token) return; // signed out → nothing to record
+    const activeSeconds = Math.round((s.lastActivityAt - s.startedAt) / 1000);
+    recordStudySession(token, {
+      kind: 'chat',
+      conversationId: s.convoId,
+      title: s.title,
+      firstQuestion: s.firstQuestion,
+      durationSeconds: activeSeconds + 60, // +1 min for reading the last answer
+    }).catch((e) => console.warn('Study session not saved:', e));
+  }, []);
+
+  const touchTrackedSession = useCallback(
+    (convoId: string, title: string, firstQuestion: string) => {
+      const now = Date.now();
+      const cur = trackedRef.current;
+      if (cur && cur.convoId === convoId && now - cur.lastActivityAt < SESSION_IDLE_MS) {
+        cur.lastActivityAt = now;
+        return;
+      }
+      closeTrackedSession();
+      trackedRef.current = { convoId, title, firstQuestion, startedAt: now, lastActivityAt: now };
+    },
+    [closeTrackedSession],
+  );
+
+  // Close sessions that have gone idle, and any session when the app leaves the foreground.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const cur = trackedRef.current;
+      if (cur && Date.now() - cur.lastActivityAt >= SESSION_IDLE_MS) closeTrackedSession();
+    }, 60_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') closeTrackedSession();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [closeTrackedSession]);
 
   const persistOn = settings.ready && settings.chatHistoryEnabled;
   const hydrated = loadedScope === scope && settings.ready;
@@ -394,9 +455,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         prev.map((c) => (c.id === convoId ? { ...c, updatedAt: Date.now() } : c)),
       );
 
+      const title = conversations.find((c) => c.id === convoId)?.title ?? trimmed;
+      touchTrackedSession(convoId, title, trimmed);
+
       await runAssistantTurn(convoId, historyForApi, trimmed);
     },
-    [activeId, isGenerating, messagesByConvo, runAssistantTurn],
+    [activeId, isGenerating, messagesByConvo, runAssistantTurn, conversations, touchTrackedSession],
   );
 
   const stop = useCallback(() => {

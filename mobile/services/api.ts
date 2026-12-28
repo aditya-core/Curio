@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResponse, PlanCatalogItem, PlanState } from '../types';
+import type { ChatRequest, ChatResponse, ExploreData, PlanCatalogItem, PlanState, ProgressData } from '../types';
 
 /** An error from the backend, carrying the HTTP status and any structured body. */
 export class ApiError extends Error {
@@ -96,4 +96,30 @@ export async function fetchMyPlan(accessToken: string): Promise<PlanState> {
   });
   if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not load your plan');
   return (await res.json()) as PlanState;
+}
+
+/** Record one finished study session (chat). Backend classifies the topic. */
+export async function recordStudySession(
+  accessToken: string,
+  body: { kind: 'chat' | 'voice'; conversationId?: string; title: string; firstQuestion: string; durationSeconds: number },
+): Promise<{ saved: boolean; topic?: string; subject?: string; published?: boolean }> {
+  const res = await fetch(`${API_BASE_URL}/api/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not save study session');
+  return (await res.json()) as { saved: boolean; topic?: string; subject?: string; published?: boolean };
+}
+
+export async function fetchProgress(accessToken: string): Promise<ProgressData> {
+  const res = await fetch(`${API_BASE_URL}/api/progress`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not load progress');
+  return (await res.json()) as ProgressData;
+}
+
+export async function fetchExplore(accessToken: string): Promise<ExploreData> {
+  const res = await fetch(`${API_BASE_URL}/api/explore`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res), 'Could not load Explore');
+  return (await res.json()) as ExploreData;
 }

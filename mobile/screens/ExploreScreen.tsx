@@ -1,161 +1,164 @@
 /**
- * ExploreScreen — discovery: subjects + learning tools (Curio-adapted).
- * Tapping a tool opens a new chat with the prompt prefilled.
+ * ExploreScreen — community learning.
+ *   • Curio picks: topics you (admin) pinned, and topics that learners reached 2+ hours on.
+ *   • Popular now: topics that several learners studied in the last 30 days.
+ * Tapping a topic opens a new chat about it. No one's chats are shown here.
  */
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { DrawerNavigationProp } from '@react-navigation/drawer';
-import { useNavigation } from '@react-navigation/native';
-import { ScreenHeader } from '../components/ui';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useCallback, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Card, ScreenHeader, SectionTitle } from '../components/ui';
+import { ApiError, fetchExplore } from '../services/api';
+import type { ExploreData, ExploreTopic } from '../types';
+import { useAuth } from '../state/AuthContext';
 import { useChat } from '../state/ChatContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radii, spacing, typography } from '../theme/tokens';
 
-type IconName = keyof typeof Ionicons.glyphMap;
-
-const SUBJECTS: { icon: IconName; name: string; detail: string }[] = [
-  { icon: 'time-outline', name: 'History', detail: 'Classes 8–12 · NCERT' },
-  { icon: 'earth-outline', name: 'Geography', detail: 'Classes 8–12 · NCERT' },
-  { icon: 'business-outline', name: 'Political Science', detail: 'Classes 9–12 · NCERT' },
-];
-
-const TOOLS: { icon: IconName; title: string; desc: string; prompt: string }[] = [
-  {
-    icon: 'bulb-outline',
-    title: 'Explain a concept',
-    desc: 'Break down any idea simply',
-    prompt: 'Explain this concept in simple terms with an everyday example: ',
-  },
-  {
-    icon: 'document-text-outline',
-    title: 'Summarize a chapter',
-    desc: 'Key points in minutes',
-    prompt: 'Summarize the key points of this chapter: ',
-  },
-  {
-    icon: 'git-compare-outline',
-    title: 'Compare events',
-    desc: 'Similarities and differences',
-    prompt: 'Compare these two events or movements: ',
-  },
-  {
-    icon: 'school-outline',
-    title: 'Quiz me',
-    desc: 'Questions from your syllabus',
-    prompt: 'Quiz me with 5 questions on: ',
-  },
-  {
-    icon: 'git-network-outline',
-    title: 'Timeline builder',
-    desc: 'Events in order, with causes',
-    prompt: 'Build a timeline of events with causes and effects for: ',
-  },
-  {
-    icon: 'chatbox-ellipses-outline',
-    title: 'Everyday connections',
-    desc: 'Link textbooks to real life',
-    prompt: 'How does this topic connect to everyday life in India today? ',
-  },
-];
-
 export function ExploreScreen() {
   const theme = useTheme();
-  const navigation = useNavigation<DrawerNavigationProp<Record<string, object | undefined>>>();
-  const { send, newConversation } = useChat();
   const { colors } = theme;
+  const navigation = useNavigation<any>();
+  const { session, demoMode } = useAuth();
+  const { newConversation, setDraft } = useChat();
+  const token = session?.access_token ?? null;
 
-  const startTool = (prompt: string) => {
+  const [data, setData] = useState<ExploreData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      setError(null);
+      setData(await fetchExplore(token));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not load Explore. Check your connection.');
+    }
+  }, [token]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const openTopic = (t: ExploreTopic) => {
     newConversation();
-    send(prompt);
+    setDraft(`Help me understand ${t.topic} (${t.subject}).`);
+    navigation.navigate('ChatTab');
   };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
+
+  const card = { marginHorizontal: spacing.lg };
+
+  const renderTopic = (t: ExploreTopic, i: number) => (
+    <Pressable
+      key={`${t.subject}-${t.topic}-${i}`}
+      onPress={() => openTopic(t)}
+      style={({ pressed }) => [
+        styles.topic,
+        { borderColor: colors.border, backgroundColor: pressed ? colors.fill : 'transparent' },
+      ]}
+    >
+      <View style={{ flex: 1 }}>
+        <View style={styles.badgeRow}>
+          <Text style={[typography.micro, { color: colors.accent }]}>{t.subject.toUpperCase()}</Text>
+          {t.source === 'admin' ? (
+            <Text style={[typography.micro, { color: colors.warning, marginLeft: spacing.sm }]}>CURIO PICK</Text>
+          ) : null}
+        </View>
+        <Text style={[typography.label, { color: colors.textPrimary, marginTop: 2 }]}>{t.topic}</Text>
+        {t.note ? (
+          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>{t.note}</Text>
+        ) : t.learners ? (
+          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+            {t.learners} learners · {t.minutes} min studied
+          </Text>
+        ) : (
+          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>Reached 2+ hours of study</Text>
+        )}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+    </Pressable>
+  );
+
+  let body: React.ReactNode;
+  if (demoMode || !token) {
+    body = (
+      <Card style={card}>
+        <Text style={[typography.body, { color: colors.textPrimary }]}>Sign in to explore what other learners study.</Text>
+      </Card>
+    );
+  } else if (error && !data) {
+    body = (
+      <Card style={card}>
+        <Text style={[typography.body, { color: colors.textPrimary }]}>{error}</Text>
+        <Pressable onPress={load} style={[styles.button, { backgroundColor: colors.accent, marginTop: spacing.md }]}>
+          <Text style={[typography.label, { color: colors.onAccent }]}>Try again</Text>
+        </Pressable>
+      </Card>
+    );
+  } else if (!data) {
+    body = (
+      <View style={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
+        <View style={{ height: 88, borderRadius: radii.lg, backgroundColor: colors.fill }} />
+        <View style={{ height: 88, borderRadius: radii.lg, backgroundColor: colors.fill }} />
+      </View>
+    );
+  } else {
+    body = (
+      <>
+        <Text style={[typography.caption, { color: colors.textSecondary, paddingHorizontal: spacing.lg }]}>
+          Topics other learners study most. A topic appears here once someone has studied it for 2+ hours.
+        </Text>
+
+        <SectionTitle>Curio picks</SectionTitle>
+        <Card style={card}>
+          {data.curated.length === 0 ? (
+            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+              Nothing published yet. Keep studying, and topics will appear here at 2 hours.
+            </Text>
+          ) : (
+            data.curated.map(renderTopic)
+          )}
+        </Card>
+
+        <SectionTitle>Popular now</SectionTitle>
+        <Card style={card}>
+          {data.popular.length === 0 ? (
+            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+              Popular topics appear when at least two learners study the same topic this month.
+            </Text>
+          ) : (
+            data.popular.map(renderTopic)
+          )}
+        </Card>
+      </>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScreenHeader title="Explore" onMenu={() => navigation.openDrawer()} />
-      <ScrollView contentContainerStyle={{ paddingBottom: spacing.xxxl * 2 }}>
-        <Text style={[typography.body, { color: colors.textSecondary, marginHorizontal: spacing.lg, marginTop: spacing.md }]}>
-          Subjects and tools to spark your curiosity.
-        </Text>
-
-        {/* Subjects — horizontal cards */}
-        <Text style={[typography.micro, { color: colors.textTertiary, margin: spacing.lg, marginBottom: spacing.sm }]}>
-          SUBJECTS
-        </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
-          {SUBJECTS.map((s) => (
-            <View key={s.name} style={[styles.subjectCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={[styles.subjectIcon, { backgroundColor: colors.accentSoft }]}>
-                <Ionicons name={s.icon} size={22} color={colors.accent} />
-              </View>
-              <Text style={[typography.bodyMedium, { color: colors.textPrimary, marginTop: spacing.md }]}>{s.name}</Text>
-              <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 2 }]}>{s.detail}</Text>
-            </View>
-          ))}
-        </ScrollView>
-
-        {/* Tools grid */}
-        <Text style={[typography.micro, { color: colors.textTertiary, margin: spacing.lg, marginBottom: spacing.sm }]}>
-          LEARNING TOOLS
-        </Text>
-        <View style={styles.grid}>
-          {TOOLS.map((t) => (
-            <Pressable
-              key={t.title}
-              onPress={() => startTool(t.prompt)}
-              style={({ pressed }) => [
-                styles.toolCard,
-                {
-                  backgroundColor: pressed ? colors.fill : colors.surface,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <View style={[styles.toolIcon, { backgroundColor: colors.fill }]}>
-                <Ionicons name={t.icon} size={19} color={colors.accent} />
-              </View>
-              <Text style={[typography.label, { color: colors.textPrimary, marginTop: spacing.md }]}>{t.title}</Text>
-              <Text style={[typography.caption, { color: colors.textTertiary, marginTop: 2 }]}>{t.desc}</Text>
-            </Pressable>
-          ))}
-        </View>
+      <ScrollView
+        contentContainerStyle={{ paddingVertical: spacing.lg, paddingBottom: spacing.xxxl * 2, gap: spacing.sm }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
+      >
+        {body}
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  subjectCard: {
-    width: 170,
-    padding: spacing.lg,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-  },
-  subjectIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  toolCard: {
-    width: '47.5%',
-    minWidth: 150,
-    flexGrow: 1,
-    padding: spacing.lg,
-    borderRadius: radii.lg,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-  },
-  toolIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  topic: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: radii.sm ?? 10, paddingHorizontal: spacing.xs },
+  badgeRow: { flexDirection: 'row', alignItems: 'center' },
+  button: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: radii.md ?? 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
 });
