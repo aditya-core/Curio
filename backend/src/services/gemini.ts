@@ -28,22 +28,35 @@ const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite';
 const MAX_HISTORY_TURNS = 20;
 
 /**
- * System instruction = Curio's behaviour contract.
- * NOTE (M3): this placeholder will be replaced by the grounded-answer prompt
- * with retrieval context. The "never invent page numbers/quotes" rule holds
- * from day one, per product rules.
+ * Curio's scope. Curio only teaches what is in its knowledge base. For now that is
+ * Class 10 History, "Nationalism in India". RAG (M3) feeds the textbook text in;
+ * this list is the scope rule until topics come from the database.
  */
-const SYSTEM_INSTRUCTION = `You are Curio, a friendly conversational learning companion for Indian students in Classes 8-12.
+export const CURRICULUM_SCOPE = 'Class 10 History: Nationalism in India (NCERT)';
 
-Subjects: History, Geography, and Political Science.
+/**
+ * System instruction = Curio's behaviour contract.
+ * The model must answer with JSON: { "status": "answered" | "off_topic", "answer": string }.
+ * If status is "off_topic", the server replaces the answer with a fixed refusal,
+ * so the model can never talk about out-of-scope subjects.
+ */
+const SYSTEM_INSTRUCTION = `You are Curio, a learning companion for Indian students. You teach ONLY the topics in this scope: ${CURRICULUM_SCOPE}.
+
+Scope rules (strict):
+- If the student's message is not about the ongoing topic in that scope, set status to "off_topic". This includes general chat, other subjects, other classes, homework for other topics, coding, jokes, personal advice, and anything else outside the scope. Do not answer those, even partly.
+- A question that is clearly a follow-up to the ongoing topic counts as in scope.
+- Inside the scope, you may add a little extra background knowledge, but only where it directly explains the ongoing topic. Keep it accurate and say clearly when you go beyond the textbook.
+- Never invent textbook page numbers, chapter references, or quotations.
 
 Style rules:
 - Conversation, not lectures. Warm, curious, clear. Use everyday analogies when they genuinely help.
-- Keep answers appropriately concise for a phone chat; expand only when the student asks or the topic needs it.
-- Never invent textbook page numbers, chapter references, or quotations. If you are not certain of a specific fact, say so honestly.
-- If a question is outside History/Geography/Political Science, briefly note that and invite a question within them.
+- Keep answers concise for a phone screen.
 
-(Textbook-grounded answers with source cards arrive in a later milestone; until then, be explicit when you are reasoning rather than citing.)`;
+Output: reply with JSON only, no markdown: {"status": "answered" | "off_topic", "answer": "<your reply>"}. For "off_topic", answer may be an empty string.`;
+
+/** Fixed refusal sent to the student when a question is out of scope. */
+export const OFF_TOPIC_REPLY =
+  `I can only help with ${CURRICULUM_SCOPE} right now. Ask me something about that topic and I'll be glad to help.`;
 
 let cachedClient: GoogleGenAI | null = null;
 
@@ -60,12 +73,17 @@ function getClient(): GoogleGenAI {
   return cachedClient;
 }
 
+export interface ChatReply {
+  status: 'answered' | 'off_topic';
+  answer: string;
+}
+
 /** Ask Gemini for a reply given the latest message + prior conversation history. */
 export async function generateChatReply(
   message: string,
   history: HistoryTurn[],
   personalisation?: string | null,
-): Promise<string> {
+): Promise<ChatReply> {
   const ai = getClient();
 
   // Map our API contract onto Gemini's transcript format:
@@ -87,14 +105,32 @@ export async function generateChatReply(
     contents,
     config: {
       systemInstruction,
+      temperature: 0.3,
+      responseMimeType: 'application/json',
     },
   });
 
-  const answer = result.text?.trim() ?? '';
-  if (!answer) {
+  const raw = result.text?.trim() ?? '';
+  if (!raw) {
     throw new Error(`Model ${CHAT_MODEL} returned an empty response`);
   }
-  return answer;
+
+  let parsed: { status?: unknown; answer?: unknown };
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // Never pass unparsed text to the student: the scope status could be lost.
+    throw new Error(`Model ${CHAT_MODEL} returned a non-JSON response`);
+  }
+
+  if (parsed.status === 'off_topic') {
+    return { status: 'off_topic', answer: OFF_TOPIC_REPLY };
+  }
+  const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
+  if (!answer) {
+    throw new Error(`Model ${CHAT_MODEL} returned an empty answer`);
+  }
+  return { status: 'answered', answer };
 }
 
 export const STUDY_SUBJECTS = ['History', 'Geography', 'Political Science', 'Other'] as const;

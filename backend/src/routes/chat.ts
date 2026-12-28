@@ -5,8 +5,8 @@
  *   Request:  { message: string, conversationId?: string, history: {role,content}[] }
  *   Response: { answer: string, sources: Source[], status: ChatStatus }
  *
- * M2: no retrieval yet — `sources` is empty and status is always 'answered'.
- *     M3 adds Supabase RAG + source cards; M5 adds off-topic/insufficient statuses.
+ * Scope: the model answers only inside the curriculum scope. Off-topic questions get status 'off_topic'
+ *     with a fixed refusal. Retrieval (sources) arrives with M3 RAG.
  */
 import { Router } from 'express';
 import { getAdmin, getPersonalisationFromToken, verifyUserId } from '../services/supabaseAdmin.js';
@@ -90,9 +90,9 @@ chatRouter.post('/api/chat', async (req, res) => {
         : null;
     const combined = [personalisation, style].filter(Boolean).join('\n') || null;
 
-    const answer = await generateChatReply(message.trim(), safeHistory, combined);
+    const reply = await generateChatReply(message.trim(), safeHistory, combined);
     if (userId) await recordUsage(userId);
-    return res.json({ answer, sources: [], status: 'answered' });
+    return res.json({ answer: reply.answer, sources: [], status: reply.status });
   } catch (err) {
     if (err instanceof ConfigError) {
       return res.status(500).json({ error: 'server_config', message: err.message });

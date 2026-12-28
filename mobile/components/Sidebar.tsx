@@ -147,7 +147,7 @@ export function Sidebar(props: DrawerContentComponentProps) {
         ]}
       >
         <Ionicons name="add" size={19} color={colors.onAccent} />
-        <Text style={[typography.label, { color: colors.onAccent, marginLeft: spacing.sm }]}>New chat</Text>
+        <Text style={[typography.label, { color: colors.onAccent, marginLeft: spacing.sm }]}>Start session</Text>
       </Pressable>
 
       {/* history */}

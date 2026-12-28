@@ -1,7 +1,7 @@
 /**
- * ChatScreen — home / new chat / active conversation (one screen, state-driven).
+ * ChatScreen (the Learn tab) — landing with Start session, empty session, active conversation.
  *
- * States covered: first-time welcome, empty chat, active conversation,
+ * States covered: landing, empty session, active conversation,
  * AI generating (typing dots → progressive text), stopped, error + retry.
  */
 import { Ionicons } from '@expo/vector-icons';
@@ -31,30 +31,17 @@ import { greetingForNow } from '../utils/time';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
-const STARTERS: { icon: IconName; title: string; subtitle: string; prompt: string }[] = [
+/**
+ * Topics Curio can teach right now. The user only names a topic; the backend
+ * finds the right source material. This list is the on-screen menu for now and
+ * will come from the database once RAG topics are loaded.
+ */
+const TOPICS: { icon: IconName; title: string; subtitle: string; prompt: string }[] = [
   {
-    icon: 'book-outline',
-    title: 'Explain a chapter',
-    subtitle: 'Nationalism in India, simplified',
-    prompt: 'Explain the Non-Cooperation Movement in simple terms.',
-  },
-  {
-    icon: 'help-circle-outline',
-    title: 'Ask a follow-up',
-    subtitle: 'Go deeper on anything',
-    prompt: 'Why did they do that?',
-  },
-  {
-    icon: 'git-compare-outline',
-    title: 'Connect the dots',
-    subtitle: 'History ↔ geography ↔ politics',
-    prompt: 'How did geography influence where ancient civilisations developed?',
-  },
-  {
-    icon: 'school-outline',
-    title: 'Quiz me',
-    subtitle: 'Test what you know',
-    prompt: 'Quiz me on the causes of the Civil Disobedience Movement.',
+    icon: 'flag-outline',
+    title: 'Nationalism in India',
+    subtitle: 'Class 10 History · NCERT',
+    prompt: 'I want to study Nationalism in India. Give me a short overview and ask what I would like to explore.',
   },
 ];
 
@@ -77,6 +64,8 @@ export function ChatScreen() {
   } = useChat();
   const { defaultMode } = useSettings();
   const [modeSheet, setModeSheet] = useState(false);
+  // True after the student taps Start session, so the empty session shows the topic prompt.
+  const [sessionStarted, setSessionStarted] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
   const [nearBottom, setNearBottom] = useState(true);
 
@@ -90,7 +79,15 @@ export function ChatScreen() {
     }
   }, [activeMessages, nearBottom]);
 
-  const showWelcome = !activeId || activeMessages.length === 0;
+  const hasMessages = activeMessages.length > 0;
+  const showLanding = !hasMessages && !sessionStarted;
+  const showEmptySession = !hasMessages && sessionStarted;
+  const showWelcome = showLanding || showEmptySession;
+
+  const startSession = () => {
+    newConversation();
+    setSessionStarted(true);
+  };
 
   return (
     <KeyboardAvoidingView
@@ -107,33 +104,38 @@ export function ChatScreen() {
       >
         <IconButton name="menu" onPress={() => navigation.openDrawer()} accessibilityLabel="Open conversations" color={colors.textPrimary} />
         <Text numberOfLines={1} style={[typography.heading, { color: colors.textPrimary, flex: 1, textAlign: 'center' }]}>
-          {showWelcome ? 'Curio' : activeMessages[0]?.content.slice(0, 28) ?? 'Curio'}
+          {!hasMessages ? 'Learn' : activeMessages[0]?.content.slice(0, 28) ?? 'Learn'}
         </Text>
         <View style={{ flexDirection: 'row' }}>
-          <IconButton name="create-outline" onPress={newConversation} accessibilityLabel="New chat" color={colors.textPrimary} />
+          <IconButton name="create-outline" onPress={startSession} accessibilityLabel="Start session" color={colors.textPrimary} />
         </View>
       </View>
 
       {showWelcome ? (
         <ScrollView contentContainerStyle={[styles.welcome, { paddingBottom: spacing.xxxl }]}>
-          <Text style={[typography.display, { color: colors.textPrimary, marginTop: spacing.xxl }]}>
-            {greetingForNow()}
+          <Text style={[typography.display, { color: colors.textPrimary, marginTop: spacing.xl }]}>
+            {showLanding ? 'Learn' : 'What do you want to study?'}
           </Text>
           <Text style={[typography.body, { color: colors.textSecondary, marginTop: spacing.sm }]}>
-            What would you like to explore today?{'\n'}History, geography, politics — and the connections between them.
+            {showLanding
+              ? 'Curio teaches a focused set of topics from your textbooks, and does it well. Pick a topic to start a session.'
+              : 'Pick a topic below, or type the topic name in the message box.'}
           </Text>
 
+          <Text style={[typography.micro, { color: colors.textTertiary, marginTop: spacing.xxl, letterSpacing: 1 }]}>
+            AVAILABLE NOW
+          </Text>
           <View style={styles.starters}>
-            {STARTERS.map((s) => (
+            {TOPICS.map((s) => (
               <Pressable
                 key={s.title}
-                onPress={() => send(s.prompt)}
+                onPress={() => {
+                  setSessionStarted(true);
+                  send(s.prompt);
+                }}
                 style={({ pressed }) => [
                   styles.starter,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                    borderColor: colors.border,
-                  },
+                  { backgroundColor: pressed ? colors.fill : colors.surface, borderColor: colors.border },
                 ]}
               >
                 <View style={[styles.starterIcon, { backgroundColor: colors.accentSoft }]}>
@@ -147,6 +149,17 @@ export function ChatScreen() {
               </Pressable>
             ))}
           </View>
+
+          {showLanding ? (
+            <Pressable
+              onPress={startSession}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.startButton, { backgroundColor: colors.accent, opacity: pressed ? 0.9 : 1 }]}
+            >
+              <Ionicons name="play" size={18} color={colors.onAccent} />
+              <Text style={[typography.label, { color: colors.onAccent, marginLeft: spacing.sm }]}>Start session</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
       ) : (
         <FlatList
@@ -198,7 +211,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   welcome: { paddingHorizontal: spacing.xl, paddingTop: spacing.xxxl },
-  starters: { marginTop: spacing.xxxl, gap: spacing.md },
+  starters: { marginTop: spacing.md, gap: spacing.md },
+  startButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.xxl,
+    paddingVertical: spacing.md,
+    borderRadius: radii.pill,
+  },
   starter: {
     flexDirection: 'row',
     alignItems: 'center',
