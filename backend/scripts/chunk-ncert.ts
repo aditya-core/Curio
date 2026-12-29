@@ -1,33 +1,30 @@
 /**
  * Dry run: chunk one NCERT chapter .txt and print what it produces.
- * Writes nothing to the database. No network calls.
+ * No database, no Gemini, no network calls.
  *
  * Usage (from backend/):
- *   npx tsx scripts/chunk-ncert.ts ../data/ncert/class10-history-nationalism-ch2.txt
- *
- * Output: prints the subtopic list and stats, and writes <file>.chunks.json next to the input.
+ *   npx tsx scripts/chunk-ncert.ts ../data/ncert/class10-history-nationalism-ch2.txt --book ncert-c10-history-icw2 --chapter 2 --title "Nationalism in India"
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chunkChapter, type ChapterMeta } from '../src/services/ncertChunker.js';
+import { assertNoOverlaps, blockForChapter, findBook } from '../src/services/curriculumBooks.js';
+import { parseChapterArgs } from './chapterArgs.js';
 
-const file = process.argv[2];
-if (!file) {
-  console.error('Usage: npx tsx scripts/chunk-ncert.ts <path-to-chapter.txt>');
-  process.exit(1);
-}
-
-// Metadata for this chapter. Later this comes from a small metadata file per book.
+const args = parseChapterArgs(process.argv.slice(2));
+assertNoOverlaps();
+const book = findBook(args.book);
 const meta: ChapterMeta = {
-  classNumber: 10,
-  subject: 'History',
-  bookTitle: 'India and the Contemporary World II',
-  chapterNumber: 2,
-  chapterTitle: 'Nationalism in India',
+  classNumber: book.classNumber,
+  subject: book.subject,
+  bookKey: book.bookKey,
+  bookTitle: book.title,
+  chapterNumber: args.chapter,
+  chapterTitle: args.title,
+  chunkBlock: blockForChapter(book, args.chapter),
 };
 
-const result = chunkChapter(readFileSync(file, 'utf8'), meta);
+const result = chunkChapter(readFileSync(args.file, 'utf8'), meta);
 
-// Subtopic summary: code, title, number of chunks, characters.
 const bySub = new Map<number, { title: string; n: number; chars: number }>();
 for (const c of result.chunks) {
   const cur = bySub.get(c.chunkCode) ?? { title: c.subtopicTitle, n: 0, chars: 0 };
@@ -35,12 +32,13 @@ for (const c of result.chunks) {
   cur.chars += c.content.length;
   bySub.set(c.chunkCode, cur);
 }
+console.log(`block ${meta.chunkBlock} → codes ${meta.chunkBlock * 100}–${meta.chunkBlock * 100 + 99}\n`);
 for (const [code, v] of bySub) {
   console.log(`${code}  chunks=${String(v.n).padStart(2)}  chars=${String(v.chars).padStart(6)}  ${v.title}`);
 }
 
 const { stats } = result;
-const vectorBytes = stats.chunks * 768 * 4; // float32 embedding, 768 dimensions
+const vectorBytes = stats.chunks * 768 * 4;
 console.log('\n--- stats ---');
 console.log(`subtopic codes used : ${stats.subtopics}`);
 console.log(`chunks              : ${stats.chunks}`);
@@ -48,6 +46,6 @@ console.log(`text characters     : ${stats.chars}`);
 console.log(`largest chunk       : ${stats.maxChunkChars} chars`);
 console.log(`embeddings (approx) : ${(vectorBytes / 1024).toFixed(0)} KB at 768 dimensions`);
 
-const outPath = file.replace(/\.txt$/, '.chunks.json');
+const outPath = args.file.replace(/\.txt$/, '.chunks.json');
 writeFileSync(outPath, JSON.stringify(result, null, 2));
 console.log(`\nwrote ${outPath}`);

@@ -2,9 +2,13 @@
  * NCERT chapter chunker (pure functions, no network).
  *
  * Chunk code scheme (agreed with the product owner):
- *   - Chapter header code  = chapter_number × 100          (Chapter 2 → 200)
- *   - Subtopic codes       = header + order of heading     (201, 202, …, up to header + 99)
- *   - Text before the first heading belongs to the chapter header code.
+ *   - Every chapter gets its own BLOCK of 100 numbers: chunk_block × 100.
+ *     Blocks are reserved per book (see curriculumBooks.ts), so a number is never reused
+ *     across classes, subjects or books. NCERT Class 10 History starts at block 1 (Chapter 2 → 200);
+ *     an engineering book might start at block 56 (→ 5600).
+ *   - Chapter header code  = chunk_block × 100                     (the intro text)
+ *   - Subtopic codes       = header + order of heading (1..99)     (201, 202, …)
+ *   - The user never sees these codes. They are for retrieval, the AI and tracking.
  *
  * The user never sees these codes. They are for the backend, the AI, and tracking.
  *
@@ -16,16 +20,19 @@
 export const MAX_CHUNK_CHARS = 1000;
 
 export interface ChapterMeta {
-  classNumber: number; // 8..12
-  subject: string; // 'History' | 'Geography' | 'Political Science'
+  classNumber: number; // 8..12 (or any class/level, e.g. 'engineering' books use 0)
+  subject: string; // 'History' | 'Geography' | 'Political Science' | …
+  bookKey: string; // stable id, e.g. 'ncert-c10-history-icw2'
   bookTitle: string; // e.g. 'India and the Contemporary World II'
-  chapterNumber: number; // 1..99
+  chapterNumber: number; // chapter number inside the book (display only)
   chapterTitle: string; // e.g. 'Nationalism in India'
+  chunkBlock: number; // globally unique block of 100 numbers for this chapter (from the book's range)
 }
 
 export interface ChunkRow {
-  chunkCode: number; // subtopic code (chapter × 100 + order)
-  subtopicTitle: string; // heading text, or the chapter title for the header block
+  chunkCode: number; // subtopic code = chunkBlock × 100 + order
+  order: number; // 0 = chapter intro block, 1..99 = headings in reading order
+  subtopicTitle: string; // heading text, or the chapter title for the intro block
   seq: number; // 1-based order within the subtopic
   content: string;
 }
@@ -33,6 +40,15 @@ export interface ChunkRow {
 export interface ChunkResult extends ChapterMeta {
   chunks: ChunkRow[];
   stats: { chunks: number; chars: number; subtopics: number; maxChunkChars: number };
+}
+
+/**
+ * Label that goes into the embedding (not into the stored text), so a search for a topic name
+ * finds the right chunk even when the text itself never repeats the chapter name.
+ */
+export function chunkLabel(meta: ChapterMeta, row: ChunkRow): string {
+  const place = `Class ${meta.classNumber} ${meta.subject} › ${meta.chapterTitle}`;
+  return row.order === 0 ? `${place} › Chapter introduction` : `${place} › ${row.subtopicTitle}`;
 }
 
 /** Lines that are page furniture, not content. */
@@ -107,10 +123,10 @@ export function packSentences(text: string, maxChars = MAX_CHUNK_CHARS): string[
 
 /** Turn one chapter's raw .txt into chunk rows with chapter/subtopic codes. */
 export function chunkChapter(rawText: string, meta: ChapterMeta): ChunkResult {
-  if (meta.chapterNumber < 1 || meta.chapterNumber > 99) {
-    throw new Error('chapterNumber must be between 1 and 99');
+  if (!Number.isInteger(meta.chunkBlock) || meta.chunkBlock < 1 || meta.chunkBlock > 9_999_999) {
+    throw new Error('chunkBlock must be a whole number from 1 to 9999999');
   }
-  const header = meta.chapterNumber * 100;
+  const header = meta.chunkBlock * 100;
 
   // Split the raw text into sections at each heading.
   type Section = { title: string; lines: string[] };
@@ -129,13 +145,14 @@ export function chunkChapter(rawText: string, meta: ChapterMeta): ChunkResult {
   let order = 0; // subtopic order: 0 = chapter header block, 1.. = headings
   for (const section of sections) {
     const code = header + order;
-    if (order > 99) throw new Error('More than 99 subtopics in one chapter');
+    if (order > 99) throw new Error(`More than 99 subtopics in chapter ${meta.chapterNumber}`);
     const text = joinLines(section.lines);
     if (text) {
       const parts = packSentences(text);
       parts.forEach((content, i) =>
         chunks.push({
           chunkCode: code,
+          order,
           subtopicTitle: section.title,
           seq: i + 1,
           content,
