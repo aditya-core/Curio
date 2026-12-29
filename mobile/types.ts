@@ -6,6 +6,9 @@ export interface Source {
   class: number;
   subject: string;
   chapter: string;
+  /** Subtopic heading the passage came from (added with RAG). */
+  subtopic?: string;
+  chunkCode?: number;
   pageStart?: number;
   pageEnd?: number;
 }
@@ -31,6 +34,8 @@ export interface ChatResponse {
   answer: string;
   sources: Source[];
   status: ChatStatus;
+  /** Chapter the answer came from, so the app can show a topic switch. */
+  topic?: { chapterNumber: number; chapterTitle: string; subtopic: string; chunkCode: number } | null;
 }
 
 /** Plan catalogue item (GET /api/plans). Limits are decided by the backend. */
