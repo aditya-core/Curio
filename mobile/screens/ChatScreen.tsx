@@ -23,7 +23,7 @@ import { Composer } from '../components/Composer';
 import { MessageItem } from '../components/MessageItem';
 import { ModelSelectorSheet } from '../components/ModelSelectorSheet';
 import { IconButton } from '../components/ui';
-import { useChat, type Message } from '../state/ChatContext';
+import { useChat, type ChatTopic, type Message } from '../state/ChatContext';
 import { STUDY_MODES, useSettings } from '../state/SettingsContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radii, spacing, typography } from '../theme/tokens';
@@ -44,6 +44,14 @@ const TOPICS: { icon: IconName; title: string; subtitle: string; prompt: string 
     prompt: 'I want to study Nationalism in India. Give me a short overview and ask what I would like to explore.',
   },
 ];
+
+/** The topic of the nearest earlier answer in this chat (for the chapter-switch note). */
+function previousTopicFor(msgs: Message[], index: number): ChatTopic | null {
+  for (let i = index - 1; i >= 0; i--) {
+    if (msgs[i].role === 'assistant' && msgs[i].topic) return msgs[i].topic ?? null;
+  }
+  return null;
+}
 
 export function ChatScreen() {
   const theme = useTheme();
@@ -180,6 +188,7 @@ export function ChatScreen() {
               onLike={(v) => likeMessage(item.id, v)}
               onRegenerate={regenerate}
               onFollowUp={(text) => send(text)}
+              previousTopic={previousTopicFor(activeMessages, index)}
             />
           )}
           ListFooterComponent={<View style={{ height: spacing.lg }} />}

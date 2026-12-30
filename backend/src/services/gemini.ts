@@ -54,6 +54,7 @@ You receive SOURCES: numbered passages from the textbook. Rules:
 - Never invent page numbers, chapter numbers, dates, or quotations.
 - Keep answers short and clear for a phone screen. Conversation, not a lecture.
 - When status is "answered", also give "followUps": exactly two short questions (max 15 words each) the student could ask next. Each must be answerable from SOURCES and must deepen the topic or lead to a related subtopic in SOURCES. Otherwise use an empty list.
+- When status is "clarification_required", put 2 or 3 short options in "followUps", each naming one source title the question could mean. Answer should be the one clarifying question.
 
 Output: JSON only, no markdown. {"status": "...", "answer": "...", "citations": [1, 2], "followUps": ["...", "..."]}`;
 

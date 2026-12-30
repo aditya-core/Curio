@@ -9,6 +9,8 @@ export interface Source {
   /** Subtopic heading the passage came from (added with RAG). */
   subtopic?: string;
   chunkCode?: number;
+  /** Passage text the answer relied on (shown when the card is opened). */
+  excerpt?: string;
   pageStart?: number;
   pageEnd?: number;
 }
@@ -36,8 +38,10 @@ export interface ChatResponse {
   status: ChatStatus;
   /** Chapter the answer came from, so the app can show a topic switch. */
   topic?: { chapterNumber: number; chapterTitle: string; subtopic: string; chunkCode: number } | null;
-  /** Two suggested next questions (answered replies only). */
+  /** Two suggested next questions (answered), or 2–3 options (clarification). */
   followUps?: string[];
+  /** Closest chapter sections, when the textbook does not cover the question. */
+  suggestions?: string[];
 }
 
 /** Plan catalogue item (GET /api/plans). Limits are decided by the backend. */

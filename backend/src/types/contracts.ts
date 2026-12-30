@@ -7,6 +7,8 @@ export interface Source {
   chapter: string;
   subtopic?: string;
   chunkCode?: number;
+  /** Short passage text the answer relied on (for the source preview). */
+  excerpt?: string;
   pageStart?: number;
   pageEnd?: number;
 }

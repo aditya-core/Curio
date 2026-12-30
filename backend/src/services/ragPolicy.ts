@@ -135,6 +135,27 @@ export function finalStatus(modelStatus: string, citations: number[]): ChatStatu
   return status;
 }
 
+/** Cut text to about max characters, at a word boundary, with an ellipsis. */
+export function excerptOf(text: string, max = 360): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.lastIndexOf(' ', max);
+  return `${t.slice(0, cut > 0 ? cut : max).trim()}…`;
+}
+
+/**
+ * Subtopics to offer when the textbook does not cover a question: the closest sections we
+ * found, unique, at most three. Real chapter sections only, never invented ones.
+ */
+export function closestSubtopics(passages: Passage[], max = 3): string[] {
+  const out: string[] = [];
+  for (const p of passages) {
+    if (out.length >= max) break;
+    if (!out.includes(p.subtopicTitle)) out.push(p.subtopicTitle);
+  }
+  return out;
+}
+
 /** Sources shown as cards: only the passages the answer cited, in citation order. */
 export function sourcesFor(citations: number[], passages: Passage[]): Source[] {
   const byRef = new Map(passages.map((p) => [p.ref, p]));
@@ -147,6 +168,7 @@ export function sourcesFor(citations: number[], passages: Passage[]): Source[] {
       chapter: p.chapterTitle,
       subtopic: p.subtopicTitle,
       chunkCode: p.chunkCode,
+      excerpt: excerptOf(p.content),
     }));
 }
 

@@ -22,6 +22,7 @@ import {
   sourcesFor,
   validateCitations,
   validateFollowUps,
+  closestSubtopics,
 } from '../services/ragPolicy.js';
 
 export const chatRouter = Router();
@@ -127,7 +128,13 @@ chatRouter.post('/api/chat', async (req, res) => {
       // The model says it is off-topic even though search found something: fixed refusal, no quota used.
       return res.json({ answer: OFF_TOPIC_REPLY, sources: [], status: 'off_topic' });
     }
-    const followUps = status === 'answered' ? validateFollowUps(reply.followUps, passages, citations) : [];
+    // Answered: two follow-up questions. Unclear: 2-3 options to choose from. Otherwise none.
+    const followUps =
+      status === 'answered' || status === 'clarification_required'
+        ? validateFollowUps(reply.followUps, passages, citations)
+        : [];
+    // Not covered: offer the closest real sections of the chapter instead.
+    const suggestions = status === 'insufficient_context' ? closestSubtopics(passages) : [];
     const answer =
       status === 'insufficient_context' && !reply.answer
         ? 'The textbook passages I have do not cover that. Try asking about a topic in Nationalism in India.'
@@ -139,6 +146,7 @@ chatRouter.post('/api/chat', async (req, res) => {
       sources: status === 'answered' ? sourcesFor(citations, passages) : [],
       status,
       followUps,
+      suggestions,
       topic: top
         ? { chapterNumber: top.chapterNumber, chapterTitle: top.chapterTitle, subtopic: top.subtopicTitle, chunkCode: top.chunkCode }
         : null,

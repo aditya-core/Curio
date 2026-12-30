@@ -110,6 +110,20 @@ import { validateFollowUps } from '../src/services/ragPolicy.js';
   console.log('ok    follow-ups: drops duplicates and too-short text');
 }
 
+// Source excerpts and closest sections.
+import { excerptOf, closestSubtopics } from '../src/services/ragPolicy.js';
+{
+  const long = 'word '.repeat(200);
+  const e = excerptOf(long, 360);
+  if (e.length > 361 || !e.endsWith('…')) { console.log('FAIL  excerpt: caps length with ellipsis'); process.exit(1); }
+  if (excerptOf('short text') !== 'short text') { console.log('FAIL  excerpt: keeps short text'); process.exit(1); }
+  console.log('ok    excerpt: caps length, keeps short text');
+  const p = selectPassages([row(1, 203, 0.9), row(2, 203, 0.8), row(3, 205, 0.7), row(4, 207, 0.6), row(5, 209, 0.5)]);
+  const subs = closestSubtopics(p, 3);
+  if (subs.length !== 3 || new Set(subs).size !== 3) { console.log('FAIL  closest: three unique sections'); process.exit(1); }
+  console.log('ok    closest: three unique real sections');
+}
+
 // Model-output parsing (added with the JSON fix).
 const parseCases: [string, string, boolean][] = [
   ['bare object', '{"status":"answered","answer":"x","citations":[1]}', true],
