@@ -98,6 +98,33 @@ export function validateCitations(raw: unknown, passages: Passage[]): number[] {
 }
 
 /**
+ * Two follow-up questions for the student. Model suggestions are kept if they are sensible
+ * (5–120 characters, unique). Any gap is filled from the subtopic titles of the passages we
+ * actually used, so every suggestion points at real textbook material.
+ */
+export function validateFollowUps(raw: unknown, passages: Passage[], citations: number[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (text: string) => {
+    const t = text.trim().replace(/\s+/g, ' ');
+    const key = t.toLowerCase();
+    if (t.length < 5 || t.length > 120 || seen.has(key) || out.length >= 2) return;
+    seen.add(key);
+    out.push(t);
+  };
+  if (Array.isArray(raw)) for (const v of raw) if (typeof v === 'string') add(v);
+
+  // Fill with other subtopics from the same chapter, preferring the ones the answer did not cite.
+  const citedCodes = new Set(passages.filter((p) => citations.includes(p.ref)).map((p) => p.chunkCode));
+  const others = [...passages].sort((a, b) => Number(citedCodes.has(a.chunkCode)) - Number(citedCodes.has(b.chunkCode)));
+  for (const p of others) {
+    if (out.length >= 2) break;
+    add(`Tell me more about ${p.subtopicTitle}`);
+  }
+  return out;
+}
+
+/**
  * Final status. An "answered" reply with no valid citation is downgraded: the student is never shown
  * a claim the textbook passages cannot back up.
  */
@@ -106,6 +133,27 @@ export function finalStatus(modelStatus: string, citations: number[]): ChatStatu
   const status = (known as string[]).includes(modelStatus) ? (modelStatus as ChatStatus) : 'insufficient_context';
   if (status === 'answered' && citations.length === 0) return 'insufficient_context';
   return status;
+}
+
+/** Cut text to about max characters, at a word boundary, with an ellipsis. */
+export function excerptOf(text: string, max = 360): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.lastIndexOf(' ', max);
+  return `${t.slice(0, cut > 0 ? cut : max).trim()}…`;
+}
+
+/**
+ * Subtopics to offer when the textbook does not cover a question: the closest sections we
+ * found, unique, at most three. Real chapter sections only, never invented ones.
+ */
+export function closestSubtopics(passages: Passage[], max = 3): string[] {
+  const out: string[] = [];
+  for (const p of passages) {
+    if (out.length >= max) break;
+    if (!out.includes(p.subtopicTitle)) out.push(p.subtopicTitle);
+  }
+  return out;
 }
 
 /** Sources shown as cards: only the passages the answer cited, in citation order. */
@@ -120,6 +168,7 @@ export function sourcesFor(citations: number[], passages: Passage[]): Source[] {
       chapter: p.chapterTitle,
       subtopic: p.subtopicTitle,
       chunkCode: p.chunkCode,
+      excerpt: excerptOf(p.content),
     }));
 }
 

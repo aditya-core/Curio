@@ -54,6 +54,7 @@ export function Composer({ value, onChangeText, onSend, onStop, generating }: Pr
   const submit = () => {
     if (!canSend || generating) return;
     onSend(value.trim() || 'Please look at the attached file.', attachments);
+    onChangeText(''); // clear the box once the message is sent
     setAttachments([]);
     setHeight(44);
   };

@@ -28,15 +28,26 @@ import {
 } from 'react';
 import { ApiError, recordStudySession, sendChatMessage, type Attachment } from '../services/api';
 import { supabase } from '../services/supabase';
-import type { Source } from '../types';
+import type { ChatStatus, Source } from '../types';
 import { useAuth } from './AuthContext';
 import { useSettings, type StudyMode } from './SettingsContext';
+
+export interface ChatTopic {
+  chapterNumber: number;
+  chapterTitle: string;
+  subtopic: string;
+  chunkCode: number;
+}
 
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   sources?: Source[];
+  followUps?: string[];
+  suggestions?: string[];
+  topic?: ChatTopic | null;
+  status?: ChatStatus;
   attachments?: Attachment[];
   stopped?: boolean;
   isError?: boolean;
@@ -390,6 +401,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         patchMessage(convoId, assistantId, {
           content: stoppedEarly ? revealed : res.answer,
           sources: res.sources,
+          followUps: stoppedEarly ? [] : res.followUps ?? [],
+          suggestions: stoppedEarly ? [] : res.suggestions ?? [],
+          topic: stoppedEarly ? null : res.topic ?? null,
+          status: stoppedEarly ? undefined : res.status,
           stopped: stoppedEarly,
         });
       } catch (e) {

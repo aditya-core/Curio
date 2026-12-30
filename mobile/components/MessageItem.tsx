@@ -9,7 +9,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSettings } from '../state/SettingsContext';
-import type { Message } from '../state/ChatContext';
+import type { ChatTopic, Message } from '../state/ChatContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radii, spacing, typography } from '../theme/tokens';
 import Markdown from './Markdown';
@@ -24,6 +24,10 @@ interface Props {
   isGenerating: boolean;
   onLike: (value: 'up' | 'down') => void;
   onRegenerate: () => void;
+  /** Sends a suggested question as the next student message. */
+  onFollowUp?: (text: string) => void;
+  /** Topic of the previous answer in this chat, to detect a chapter switch. */
+  previousTopic?: ChatTopic | null;
 }
 
 function ToolbarButton({ icon, label, onPress, active }: { icon: IconName; label: string; onPress: () => void; active?: boolean }) {
@@ -40,7 +44,38 @@ function ToolbarButton({ icon, label, onPress, active }: { icon: IconName; label
   );
 }
 
-export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerate }: Props) {
+/** Tappable suggestion chips. Each tap sends the text as the next student message. */
+function Chips({ label, items, onPick }: { label: string; items: string[]; onPick?: (text: string) => void }) {
+  const theme = useTheme();
+  const { colors } = theme;
+  const { hapticsEnabled } = useSettings();
+  if (!items.length || !onPick) return null;
+  return (
+    <View style={styles.followUps}>
+      <Text style={[typography.micro, { color: colors.textTertiary, marginBottom: 6, letterSpacing: 1 }]}>{label}</Text>
+      {items.map((q) => (
+        <Pressable
+          key={q}
+          accessibilityRole="button"
+          accessibilityLabel={`Ask: ${q}`}
+          onPress={() => {
+            if (hapticsEnabled) Haptics.selectionAsync();
+            onPick(q);
+          }}
+          style={({ pressed }) => [
+            styles.followUp,
+            { borderColor: colors.border, backgroundColor: pressed ? colors.fill : colors.surface },
+          ]}
+        >
+          <Ionicons name="arrow-forward-circle-outline" size={16} color={colors.accent} />
+          <Text style={[typography.caption, { color: colors.textPrimary, flex: 1, marginLeft: spacing.sm }]}>{q}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerate, onFollowUp, previousTopic }: Props) {
   const theme = useTheme();
   const toast = useToast();
   const { hapticsEnabled } = useSettings();
@@ -111,6 +146,25 @@ export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerat
           </View>
         ) : null}
 
+        {/* Topic switch: the answer comes from a different chapter than the previous answer. */}
+        {message.topic && previousTopic && message.topic.chapterTitle !== previousTopic.chapterTitle ? (
+          <View style={[styles.switchNote, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="swap-horizontal-outline" size={14} color={colors.accent} />
+            <Text style={[typography.caption, { color: colors.accent, marginLeft: spacing.sm, flex: 1 }]}>
+              Switching to Chapter {message.topic.chapterNumber}: {message.topic.chapterTitle}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Chips: follow-ups (answered), options (unclear), closest sections (not covered). Only under the latest reply. */}
+        {isLast && !isGenerating && !message.isError ? (
+          <Chips
+            label={message.status === 'clarification_required' ? 'DID YOU MEAN' : message.status === 'insufficient_context' ? 'CLOSEST IN THIS CHAPTER' : 'KEEP GOING'}
+            items={message.status === 'insufficient_context' ? message.suggestions ?? [] : message.followUps ?? []}
+            onPick={onFollowUp}
+          />
+        ) : null}
+
         {message.stopped ? (
           <View style={styles.stoppedRow}>
             <Ionicons name="pause-circle-outline" size={14} color={colors.textTertiary} />
@@ -159,6 +213,22 @@ function TypingIndicator() {
 }
 
 const styles = StyleSheet.create({
+  followUps: { marginTop: spacing.md, gap: spacing.sm },
+  switchNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.sm,
+    marginTop: spacing.sm,
+    borderRadius: radii.md,
+  },
+  followUp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
   userRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: spacing.lg },
   userBubble: {
     maxWidth: '86%',
