@@ -53,8 +53,9 @@ You receive SOURCES: numbered passages from the textbook. Rules:
 - Otherwise set status "answered".
 - Never invent page numbers, chapter numbers, dates, or quotations.
 - Keep answers short and clear for a phone screen. Conversation, not a lecture.
+- When status is "answered", also give "followUps": exactly two short questions (max 15 words each) the student could ask next. Each must be answerable from SOURCES and must deepen the topic or lead to a related subtopic in SOURCES. Otherwise use an empty list.
 
-Output: JSON only, no markdown. {"status": "...", "answer": "...", "citations": [1, 2]}`;
+Output: JSON only, no markdown. {"status": "...", "answer": "...", "citations": [1, 2], "followUps": ["...", "..."]}`;
 
 export interface PassageForPrompt {
   ref: number;
@@ -62,11 +63,18 @@ export interface PassageForPrompt {
   content: string;
 }
 
+export interface ModelJson {
+  status?: unknown;
+  answer?: unknown;
+  citations?: unknown;
+  followUps?: unknown;
+}
+
 /**
  * Pull a JSON object out of a model reply. Accepts a bare object, a ```json fenced block,
  * or an object buried in prose. Returns null when no object parses.
  */
-export function parseModelJson(raw: string): { status?: unknown; answer?: unknown; citations?: unknown } | null {
+export function parseModelJson(raw: string): ModelJson | null {
   if (!raw) return null;
   const candidates: string[] = [raw.trim()];
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
@@ -77,7 +85,7 @@ export function parseModelJson(raw: string): { status?: unknown; answer?: unknow
   for (const c of candidates) {
     try {
       const v = JSON.parse(c);
-      if (v && typeof v === 'object' && !Array.isArray(v)) return v as { status?: unknown; answer?: unknown; citations?: unknown };
+      if (v && typeof v === 'object' && !Array.isArray(v)) return v as ModelJson;
     } catch {
       // try the next candidate
     }
@@ -89,6 +97,7 @@ export interface GroundedReply {
   status: 'answered' | 'insufficient_context' | 'clarification_required' | 'off_topic';
   answer: string;
   citations: unknown; // validated by ragPolicy.validateCitations before use
+  followUps: unknown; // validated by ragPolicy.validateFollowUps before use
 }
 
 export async function generateGroundedReply(
@@ -114,7 +123,7 @@ export async function generateGroundedReply(
 
   // The model sometimes wraps JSON in prose or code fences. Parse tolerantly, retry once,
   // and never show the student an unparsed reply.
-  let parsed: { status?: unknown; answer?: unknown; citations?: unknown } | null = null;
+  let parsed: ModelJson | null = null;
   let lastRaw = '';
   for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
     const result = await ai.models.generateContent({
@@ -133,6 +142,7 @@ export async function generateGroundedReply(
     status: (typeof parsed.status === 'string' ? parsed.status : 'insufficient_context') as GroundedReply['status'],
     answer: typeof parsed.answer === 'string' ? parsed.answer.trim() : '',
     citations: parsed.citations,
+    followUps: parsed.followUps,
   };
 }
 

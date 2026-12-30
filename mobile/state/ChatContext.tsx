@@ -37,6 +37,7 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string;
   sources?: Source[];
+  followUps?: string[];
   attachments?: Attachment[];
   stopped?: boolean;
   isError?: boolean;
@@ -390,6 +391,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         patchMessage(convoId, assistantId, {
           content: stoppedEarly ? revealed : res.answer,
           sources: res.sources,
+          followUps: stoppedEarly ? [] : res.followUps ?? [],
           stopped: stoppedEarly,
         });
       } catch (e) {

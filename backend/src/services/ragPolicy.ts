@@ -98,6 +98,33 @@ export function validateCitations(raw: unknown, passages: Passage[]): number[] {
 }
 
 /**
+ * Two follow-up questions for the student. Model suggestions are kept if they are sensible
+ * (5–120 characters, unique). Any gap is filled from the subtopic titles of the passages we
+ * actually used, so every suggestion points at real textbook material.
+ */
+export function validateFollowUps(raw: unknown, passages: Passage[], citations: number[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (text: string) => {
+    const t = text.trim().replace(/\s+/g, ' ');
+    const key = t.toLowerCase();
+    if (t.length < 5 || t.length > 120 || seen.has(key) || out.length >= 2) return;
+    seen.add(key);
+    out.push(t);
+  };
+  if (Array.isArray(raw)) for (const v of raw) if (typeof v === 'string') add(v);
+
+  // Fill with other subtopics from the same chapter, preferring the ones the answer did not cite.
+  const citedCodes = new Set(passages.filter((p) => citations.includes(p.ref)).map((p) => p.chunkCode));
+  const others = [...passages].sort((a, b) => Number(citedCodes.has(a.chunkCode)) - Number(citedCodes.has(b.chunkCode)));
+  for (const p of others) {
+    if (out.length >= 2) break;
+    add(`Tell me more about ${p.subtopicTitle}`);
+  }
+  return out;
+}
+
+/**
  * Final status. An "answered" reply with no valid citation is downgraded: the student is never shown
  * a claim the textbook passages cannot back up.
  */

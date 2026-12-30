@@ -36,6 +36,8 @@ export interface ChatResponse {
   status: ChatStatus;
   /** Chapter the answer came from, so the app can show a topic switch. */
   topic?: { chapterNumber: number; chapterTitle: string; subtopic: string; chunkCode: number } | null;
+  /** Two suggested next questions (answered replies only). */
+  followUps?: string[];
 }
 
 /** Plan catalogue item (GET /api/plans). Limits are decided by the backend. */

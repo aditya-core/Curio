@@ -179,6 +179,7 @@ export function ChatScreen() {
               isGenerating={isGenerating}
               onLike={(v) => likeMessage(item.id, v)}
               onRegenerate={regenerate}
+              onFollowUp={(text) => send(text)}
             />
           )}
           ListFooterComponent={<View style={{ height: spacing.lg }} />}

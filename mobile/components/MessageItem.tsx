@@ -24,6 +24,8 @@ interface Props {
   isGenerating: boolean;
   onLike: (value: 'up' | 'down') => void;
   onRegenerate: () => void;
+  /** Sends a suggested follow-up question as the next student message. */
+  onFollowUp?: (text: string) => void;
 }
 
 function ToolbarButton({ icon, label, onPress, active }: { icon: IconName; label: string; onPress: () => void; active?: boolean }) {
@@ -40,7 +42,7 @@ function ToolbarButton({ icon, label, onPress, active }: { icon: IconName; label
   );
 }
 
-export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerate }: Props) {
+export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerate, onFollowUp }: Props) {
   const theme = useTheme();
   const toast = useToast();
   const { hapticsEnabled } = useSettings();
@@ -111,6 +113,30 @@ export function MessageItem({ message, isLast, isGenerating, onLike, onRegenerat
           </View>
         ) : null}
 
+        {/* Suggested next questions: only under the latest finished answer. Tapping one asks it. */}
+        {isLast && !isGenerating && !message.isError && message.followUps?.length && onFollowUp ? (
+          <View style={styles.followUps}>
+            <Text style={[typography.micro, { color: colors.textTertiary, marginBottom: 6, letterSpacing: 1 }]}>
+              KEEP GOING
+            </Text>
+            {message.followUps.map((q) => (
+              <Pressable
+                key={q}
+                accessibilityRole="button"
+                accessibilityLabel={`Ask: ${q}`}
+                onPress={tap(() => onFollowUp(q))}
+                style={({ pressed }) => [
+                  styles.followUp,
+                  { borderColor: colors.border, backgroundColor: pressed ? colors.fill : colors.surface },
+                ]}
+              >
+                <Ionicons name="arrow-forward-circle-outline" size={16} color={colors.accent} />
+                <Text style={[typography.caption, { color: colors.textPrimary, flex: 1, marginLeft: spacing.sm }]}>{q}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         {message.stopped ? (
           <View style={styles.stoppedRow}>
             <Ionicons name="pause-circle-outline" size={14} color={colors.textTertiary} />
@@ -159,6 +185,15 @@ function TypingIndicator() {
 }
 
 const styles = StyleSheet.create({
+  followUps: { marginTop: spacing.md, gap: spacing.sm },
+  followUp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
   userRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: spacing.lg },
   userBubble: {
     maxWidth: '86%',

@@ -90,6 +90,26 @@ const tests: [string, () => void][] = [
   }],
 ];
 
+// Follow-up suggestions.
+import { validateFollowUps } from '../src/services/ragPolicy.js';
+{
+  const rows = [row(1, 203, 0.9), row(2, 205, 0.8), row(3, 207, 0.7)];
+  const p = selectPassages(rows);
+  const two = validateFollowUps(['Why was the Act unpopular?', 'What was the Jallianwala Bagh?'], p, [1]);
+  if (two.length !== 2) { console.log('FAIL  follow-ups: keeps two model questions'); process.exit(1); }
+  console.log('ok    follow-ups: keeps two model questions');
+  const filled = validateFollowUps([], p, [1]);
+  if (filled.length !== 2 || filled.some((t) => !t.startsWith('Tell me more about '))) {
+    console.log('FAIL  follow-ups: fills from passage subtopics'); process.exit(1);
+  }
+  console.log('ok    follow-ups: fills from passage subtopics when model gives none');
+  const dup = validateFollowUps(['Same question?', 'same question?', 'x', 'Another real question?'], p, [1]);
+  if (dup.length !== 2 || dup[0] !== 'Same question?' || dup[1] !== 'Another real question?') {
+    console.log('FAIL  follow-ups: drops duplicates and too-short text'); process.exit(1);
+  }
+  console.log('ok    follow-ups: drops duplicates and too-short text');
+}
+
 // Model-output parsing (added with the JSON fix).
 const parseCases: [string, string, boolean][] = [
   ['bare object', '{"status":"answered","answer":"x","citations":[1]}', true],
