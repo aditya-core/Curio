@@ -21,10 +21,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(here, '../.env.local') });
 dotenv.config({ path: resolve(here, '../.env') });
 
-const set = JSON.parse(readFileSync(resolve(here, '../eval/questions.json'), 'utf8')) as {
-  inscope: { q: string; expect: string[] }[];
-  offtopic: { q: string }[];
-};
+type Set = { inscope: { q: string; expect: string[] }[]; offtopic: { q: string }[] };
+const all = JSON.parse(readFileSync(resolve(here, '../eval/questions.json'), 'utf8')) as Set & { holdout: Set };
+const set: Set = all;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -85,6 +84,27 @@ async function main() {
   const curFalse = inRows.filter((r) => r.best < MIN_SIMILARITY).length;
   const curRefused = offRows.filter((r) => r.best < MIN_SIMILARITY).length;
   console.log(`at ${MIN_SIMILARITY}: false refusals ${curFalse}/${inRows.length}, off-topic refused ${curRefused}/${offRows.length}`);
+
+  // Holdout: questions written after the threshold was chosen. This is the honest check.
+  console.log('\nHOLDOUT (not used to choose the threshold)');
+  let hFalse = 0;
+  let hRefused = 0;
+  let hHits = 0;
+  for (const item of all.holdout.inscope) {
+    const { passages, best } = await bestFor(item.q);
+    const hit = passages.some((p) => item.expect.some((e) => p.subtopicTitle.includes(e)));
+    if (hit) hHits++;
+    if (best < MIN_SIMILARITY) hFalse++;
+    console.log(`${hit ? 'hit ' : 'MISS'} ${best.toFixed(3)}  ${item.q}`);
+    await sleep(200);
+  }
+  for (const item of all.holdout.offtopic) {
+    const { best } = await bestFor(item.q);
+    if (best < MIN_SIMILARITY) hRefused++;
+    console.log(`${best < MIN_SIMILARITY ? 'refused' : 'LEAK   '} ${best.toFixed(3)}  ${item.q}`);
+    await sleep(200);
+  }
+  console.log(`holdout hit@5 ${all.holdout.inscope.length - hFalse}/${all.holdout.inscope.length} (hits ${hHits}), off-topic refused ${hRefused}/${all.holdout.offtopic.length}`);
 }
 
 main().catch((err) => {
