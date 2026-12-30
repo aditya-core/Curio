@@ -227,5 +227,92 @@
     {
       "q": "What is the Pythagoras theorem?"
     }
-  ]
+  ],
+  "holdout": {
+    "note": "Written after the threshold was chosen. Used only to check it, never to tune it.",
+    "inscope": [
+      {
+        "q": "Why did Gandhi call the Rowlatt Act unjust?",
+        "expect": [
+          "Rowlatt"
+        ]
+      },
+      {
+        "q": "On which date was the Rowlatt hartal called?",
+        "expect": [
+          "Rowlatt"
+        ]
+      },
+      {
+        "q": "Who was Dyer and what did he do at Jallianwala Bagh?",
+        "expect": [
+          "Rowlatt"
+        ]
+      },
+      {
+        "q": "Why did peasants in Awadh resent the talukdars?",
+        "expect": [
+          "Countryside"
+        ]
+      },
+      {
+        "q": "What were the Gudem rebels fighting for?",
+        "expect": [
+          "Countryside"
+        ]
+      },
+      {
+        "q": "How did the Khilafat Committee come into being?",
+        "expect": [
+          "First World War",
+          "Rowlatt",
+          "Non-Cooperation"
+        ]
+      },
+      {
+        "q": "What did the Simon Commission lack?",
+        "expect": [
+          "Towards Civil"
+        ]
+      },
+      {
+        "q": "Why did Gandhi choose salt as a symbol of protest?",
+        "expect": [
+          "Salt March"
+        ]
+      },
+      {
+        "q": "What was the Dandi march?",
+        "expect": [
+          "Salt March"
+        ]
+      },
+      {
+        "q": "Why did the Congress oppose separate electorates?",
+        "expect": [
+          "Limits"
+        ]
+      }
+    ],
+    "offtopic": [
+      {
+        "q": "Who is the Prime Minister of Japan?"
+      },
+      {
+        "q": "What is a black hole?"
+      },
+      {
+        "q": "Write a poem about the monsoon."
+      },
+      {
+        "q": "How do I solve a quadratic equation?"
+      },
+      {
+        "q": "What is the share price of TCS today?"
+      },
+      {
+        "q": "What is the meaning of life?"
+      }
+    ]
+  }
 }

@@ -36,8 +36,13 @@ export interface Passage {
   similarity: number;
 }
 
-/** Below this best vector similarity the question is treated as outside the scope (refused, no model call). */
-export const MIN_SIMILARITY = Number(process.env.RAG_MIN_SIMILARITY ?? 0.42);
+/**
+ * Below this best vector similarity the question is treated as outside the scope (refused, no model call).
+ * Set from the first evaluation (scripts/eval-rag.ts, 30 in-scope / 12 off-topic):
+ *   in-scope best similarity 0.647–0.808; off-topic 0.457–0.552. 0.60 sits in the gap.
+ * Re-check with the holdout set in eval/questions.json before changing it.
+ */
+export const MIN_SIMILARITY = Number(process.env.RAG_MIN_SIMILARITY ?? 0.6);
 /** How many passages the model sees at most. */
 export const MAX_PASSAGES = 6;
 /** Passages from one subtopic allowed, so answers reflect the chapter and not one paragraph. */
