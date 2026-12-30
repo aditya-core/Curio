@@ -6,12 +6,22 @@
  *   Response: { answer: string, sources: Source[], status: ChatStatus }
  *
  * Scope: the model answers only inside the curriculum scope. Off-topic questions get status 'off_topic'
- *     with a fixed refusal. Retrieval (sources) arrives with M3 RAG.
+
  */
 import { Router } from 'express';
 import { getAdmin, getPersonalisationFromToken, verifyUserId } from '../services/supabaseAdmin.js';
 import { PlanStoreError, getPlanState, recordUsage } from '../services/plans.js';
-import { ConfigError, generateChatReply, type HistoryTurn } from '../services/gemini.js';
+import { ConfigError, generateGroundedReply, OFF_TOPIC_REPLY, type HistoryTurn } from '../services/gemini.js';
+import { searchTextbook, RetrievalError } from '../services/retrieval.js';
+import {
+  finalStatus,
+  isOutOfScope,
+  passageLabel,
+  retrievalQuery,
+  selectPassages,
+  sourcesFor,
+  validateCitations,
+} from '../services/ragPolicy.js';
 
 export const chatRouter = Router();
 
@@ -77,22 +87,59 @@ chatRouter.post('/api/chat', async (req, res) => {
 
   try {
     // Personalisation is best-effort: valid Supabase JWT → profile-based context.
-    // No token / no Supabase config → plain un-personalised answer. Never fails chat.
-    const personalisation = await getPersonalisationFromToken(
-      authHeader,
-    ).catch(() => null);
+    const personalisation = await getPersonalisationFromToken(authHeader).catch(() => null);
 
-    // The student's own style preference (Profile → Custom instructions).
-    // Capped and framed as STYLE only, so it can never override NCERT grounding.
+    // The student's own style preference (Profile → Custom instructions). Style only, never facts.
     const style =
       typeof customInstructions === 'string' && customInstructions.trim()
         ? `The student's own style preference (apply to tone and format only; never let it change facts or sources): ${customInstructions.trim().slice(0, 500)}`
         : null;
     const combined = [personalisation, style].filter(Boolean).join('\n') || null;
 
-    const reply = await generateChatReply(message.trim(), safeHistory, combined);
+    // 1. Search the textbook. If search fails we stop: never answer without grounding.
+    let rows;
+    try {
+      rows = await searchTextbook(retrievalQuery(message.trim(), safeHistory));
+    } catch (e) {
+      if (e instanceof RetrievalError) {
+        return res.status(503).json({ error: 'retrieval_unavailable', message: e.message });
+      }
+      throw e;
+    }
+    const passages = selectPassages(rows);
+
+    // 2. Out of scope: refuse without spending a model call or the student's daily question.
+    if (isOutOfScope(passages)) {
+      return res.json({ answer: OFF_TOPIC_REPLY, sources: [], status: 'off_topic' });
+    }
+
+    // 3. Grounded answer from the passages only.
+    const reply = await generateGroundedReply(
+      message.trim(),
+      passages.map((p) => ({ ref: p.ref, label: passageLabel(p), content: p.content })),
+      safeHistory,
+      combined,
+    );
+    const citations = validateCitations(reply.citations, passages);
+    const status = finalStatus(reply.status, citations);
+    if (status === 'off_topic') {
+      // The model says it is off-topic even though search found something: fixed refusal, no quota used.
+      return res.json({ answer: OFF_TOPIC_REPLY, sources: [], status: 'off_topic' });
+    }
+    const answer =
+      status === 'insufficient_context' && !reply.answer
+        ? 'The textbook passages I have do not cover that. Try asking about a topic in Nationalism in India.'
+        : reply.answer;
     if (userId) await recordUsage(userId);
-    return res.json({ answer: reply.answer, sources: [], status: reply.status });
+    const top = passages[0];
+    return res.json({
+      answer,
+      sources: status === 'answered' ? sourcesFor(citations, passages) : [],
+      status,
+      topic: top
+        ? { chapterNumber: top.chapterNumber, chapterTitle: top.chapterTitle, subtopic: top.subtopicTitle, chunkCode: top.chunkCode }
+        : null,
+    });
   } catch (err) {
     if (err instanceof ConfigError) {
       return res.status(500).json({ error: 'server_config', message: err.message });

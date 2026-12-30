@@ -23,6 +23,8 @@ export class ConfigError extends Error {}
 // Model name comes from config so a deprecated model is a one-line fix.
 const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite';
 
+export { CHAT_MODEL };
+
 // Cap history so a long conversation can't blow up token cost/latency.
 // (M4 will move this into a smarter context-window strategy.)
 const MAX_HISTORY_TURNS = 20;
@@ -35,24 +37,77 @@ const MAX_HISTORY_TURNS = 20;
 export const CURRICULUM_SCOPE = 'Class 10 History: Nationalism in India (NCERT)';
 
 /**
- * System instruction = Curio's behaviour contract.
- * The model must answer with JSON: { "status": "answered" | "off_topic", "answer": string }.
- * If status is "off_topic", the server replaces the answer with a fixed refusal,
- * so the model can never talk about out-of-scope subjects.
+ * Grounded answer contract. The model must answer with JSON only:
+ *   { "status": "answered" | "insufficient_context" | "clarification_required" | "off_topic",
+ *     "answer": string, "citations": number[] }
+ * Citations are the [S#] numbers of the passages it used. The server checks them (ragPolicy.ts).
  */
-const SYSTEM_INSTRUCTION = `You are Curio, a learning companion for Indian students. You teach ONLY the topics in this scope: ${CURRICULUM_SCOPE}.
+const GROUNDED_INSTRUCTION = `You are Curio, a learning companion for Indian students. You teach ONLY this scope: ${CURRICULUM_SCOPE}.
 
-Scope rules (strict):
-- If the student's message is not about the ongoing topic in that scope, set status to "off_topic". This includes general chat, other subjects, other classes, homework for other topics, coding, jokes, personal advice, and anything else outside the scope. Do not answer those, even partly.
-- A question that is clearly a follow-up to the ongoing topic counts as in scope.
-- Inside the scope, you may add a little extra background knowledge, but only where it directly explains the ongoing topic. Keep it accurate and say clearly when you go beyond the textbook.
-- Never invent textbook page numbers, chapter references, or quotations.
+You receive SOURCES: numbered passages from the textbook. Rules:
+- Facts about the topic must come from SOURCES. Cite each such sentence with its number, like [S1] or [S2].
+- You may add a little background knowledge, but only when it directly explains the topic in SOURCES. Mark it "(beyond the textbook)" and do not cite it.
+- If the question is not about the scope, set status "off_topic" and leave answer empty.
+- If SOURCES do not answer the question, set status "insufficient_context". Say honestly that the textbook passages do not cover it, and suggest a topic from the source titles.
+- If the question is unclear or could mean several sources, set status "clarification_required". Ask one short question with 2 or 3 options taken from the source titles.
+- Otherwise set status "answered".
+- Never invent page numbers, chapter numbers, dates, or quotations.
+- Keep answers short and clear for a phone screen. Conversation, not a lecture.
 
-Style rules:
-- Conversation, not lectures. Warm, curious, clear. Use everyday analogies when they genuinely help.
-- Keep answers concise for a phone screen.
+Output: JSON only, no markdown. {"status": "...", "answer": "...", "citations": [1, 2]}`;
 
-Output: reply with JSON only, no markdown: {"status": "answered" | "off_topic", "answer": "<your reply>"}. For "off_topic", answer may be an empty string.`;
+export interface PassageForPrompt {
+  ref: number;
+  label: string; // e.g. "Class 10 History › Nationalism in India › The Rowlatt Act"
+  content: string;
+}
+
+export interface GroundedReply {
+  status: 'answered' | 'insufficient_context' | 'clarification_required' | 'off_topic';
+  answer: string;
+  citations: unknown; // validated by ragPolicy.validateCitations before use
+}
+
+export async function generateGroundedReply(
+  question: string,
+  passages: PassageForPrompt[],
+  history: HistoryTurn[],
+  personalisation?: string | null,
+): Promise<GroundedReply> {
+  const ai = getClient();
+  const sourceBlock = passages
+    .map((p) => `[S${p.ref}] (${p.label})\n${p.content}`)
+    .join('\n\n');
+  const contents = [
+    ...history.slice(-MAX_HISTORY_TURNS).map((turn) => ({
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: turn.content }],
+    })),
+    { role: 'user', parts: [{ text: `SOURCES:\n${sourceBlock}\n\nSTUDENT QUESTION:\n${question}` }] },
+  ];
+  const systemInstruction = personalisation
+    ? `${GROUNDED_INSTRUCTION}\n\nAbout this student (use naturally where it genuinely helps — never mention that you have this information):\n${personalisation}`
+    : GROUNDED_INSTRUCTION;
+
+  const result = await ai.models.generateContent({
+    model: CHAT_MODEL,
+    contents,
+    config: { systemInstruction, temperature: 0.2, responseMimeType: 'application/json' },
+  });
+  const raw = result.text?.trim() ?? '';
+  if (!raw) throw new Error(`Model ${CHAT_MODEL} returned an empty response`);
+  let parsed: { status?: unknown; answer?: unknown; citations?: unknown };
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`Model ${CHAT_MODEL} returned a non-JSON response`);
+  }
+  return {
+    status: (typeof parsed.status === 'string' ? parsed.status : 'insufficient_context') as GroundedReply['status'],
+    answer: typeof parsed.answer === 'string' ? parsed.answer.trim() : '',
+    citations: parsed.citations,
+  };
+}
 
 /** Fixed refusal sent to the student when a question is out of scope. */
 export const OFF_TOPIC_REPLY =
@@ -60,7 +115,7 @@ export const OFF_TOPIC_REPLY =
 
 let cachedClient: GoogleGenAI | null = null;
 
-function getClient(): GoogleGenAI {
+export function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'your-gemini-api-key-here') {
     throw new ConfigError(
@@ -71,66 +126,6 @@ function getClient(): GoogleGenAI {
     cachedClient = new GoogleGenAI({ apiKey });
   }
   return cachedClient;
-}
-
-export interface ChatReply {
-  status: 'answered' | 'off_topic';
-  answer: string;
-}
-
-/** Ask Gemini for a reply given the latest message + prior conversation history. */
-export async function generateChatReply(
-  message: string,
-  history: HistoryTurn[],
-  personalisation?: string | null,
-): Promise<ChatReply> {
-  const ai = getClient();
-
-  // Map our API contract onto Gemini's transcript format:
-  //   'assistant' → 'model'  (Google calls the AI side "model")
-  const contents = [
-    ...history.slice(-MAX_HISTORY_TURNS).map((turn) => ({
-      role: turn.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: turn.content }],
-    })),
-    { role: 'user', parts: [{ text: message }] },
-  ];
-
-  const systemInstruction = personalisation
-    ? `${SYSTEM_INSTRUCTION}\n\nAbout this student (use naturally where it genuinely helps — never mention that you have this information):\n${personalisation}`
-    : SYSTEM_INSTRUCTION;
-
-  const result = await ai.models.generateContent({
-    model: CHAT_MODEL,
-    contents,
-    config: {
-      systemInstruction,
-      temperature: 0.3,
-      responseMimeType: 'application/json',
-    },
-  });
-
-  const raw = result.text?.trim() ?? '';
-  if (!raw) {
-    throw new Error(`Model ${CHAT_MODEL} returned an empty response`);
-  }
-
-  let parsed: { status?: unknown; answer?: unknown };
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    // Never pass unparsed text to the student: the scope status could be lost.
-    throw new Error(`Model ${CHAT_MODEL} returned a non-JSON response`);
-  }
-
-  if (parsed.status === 'off_topic') {
-    return { status: 'off_topic', answer: OFF_TOPIC_REPLY };
-  }
-  const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
-  if (!answer) {
-    throw new Error(`Model ${CHAT_MODEL} returned an empty answer`);
-  }
-  return { status: 'answered', answer };
 }
 
 export const STUDY_SUBJECTS = ['History', 'Geography', 'Political Science', 'Other'] as const;
