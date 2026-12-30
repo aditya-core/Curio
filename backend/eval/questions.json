@@ -1,0 +1,231 @@
+{
+  "scope": "Class 10 History: Nationalism in India (NCERT Chapter 2)",
+  "inscope": [
+    {
+      "q": "What was the Rowlatt Act?",
+      "expect": [
+        "Rowlatt"
+      ]
+    },
+    {
+      "q": "What happened at Jallianwala Bagh in 1919?",
+      "expect": [
+        "Rowlatt",
+        "Towards Civil",
+        "Limits"
+      ]
+    },
+    {
+      "q": "What is satyagraha?",
+      "expect": [
+        "Satyagraha"
+      ]
+    },
+    {
+      "q": "What did Gandhi mean by non-violence as a way to fight injustice?",
+      "expect": [
+        "Satyagraha"
+      ]
+    },
+    {
+      "q": "Why did Gandhi withdraw the Non-Cooperation Movement in 1922?",
+      "expect": [
+        "Towards Civil",
+        "Plantations"
+      ]
+    },
+    {
+      "q": "What was the Khilafat issue?",
+      "expect": [
+        "First World War",
+        "Rowlatt",
+        "Non-Cooperation"
+      ]
+    },
+    {
+      "q": "What was the Simon Commission?",
+      "expect": [
+        "Towards Civil"
+      ]
+    },
+    {
+      "q": "Why was the Salt March important?",
+      "expect": [
+        "Salt March"
+      ]
+    },
+    {
+      "q": "How long was the Salt March and where did it end?",
+      "expect": [
+        "Salt March"
+      ]
+    },
+    {
+      "q": "What was the Gandhi-Irwin Pact?",
+      "expect": [
+        "Salt March",
+        "Towards Civil"
+      ]
+    },
+    {
+      "q": "Why did rich peasants support the Civil Disobedience Movement?",
+      "expect": [
+        "How Participants"
+      ]
+    },
+    {
+      "q": "What was the Swaraj Party?",
+      "expect": [
+        "Towards Civil"
+      ]
+    },
+    {
+      "q": "What did plantation workers in Assam expect from swaraj?",
+      "expect": [
+        "Plantations"
+      ]
+    },
+    {
+      "q": "Who led the peasants in Awadh?",
+      "expect": [
+        "Countryside"
+      ]
+    },
+    {
+      "q": "Who was Alluri Sitaram Raju?",
+      "expect": [
+        "Countryside"
+      ]
+    },
+    {
+      "q": "What role did women play in the Civil Disobedience Movement?",
+      "expect": [
+        "How Participants"
+      ]
+    },
+    {
+      "q": "What was the Poona Pact?",
+      "expect": [
+        "Limits"
+      ]
+    },
+    {
+      "q": "What did Ambedkar demand at the second Round Table Conference?",
+      "expect": [
+        "Limits"
+      ]
+    },
+    {
+      "q": "Why did Muslim leaders feel alienated from the Congress?",
+      "expect": [
+        "Limits"
+      ]
+    },
+    {
+      "q": "What did Iqbal say about separate electorates?",
+      "expect": [
+        "Limits"
+      ]
+    },
+    {
+      "q": "Who created the image of Bharat Mata?",
+      "expect": [
+        "Collective Belonging"
+      ]
+    },
+    {
+      "q": "Who wrote Vande Mataram?",
+      "expect": [
+        "Collective Belonging"
+      ]
+    },
+    {
+      "q": "Why did nationalists revive folk tales and songs?",
+      "expect": [
+        "Collective Belonging"
+      ]
+    },
+    {
+      "q": "What does the Swaraj flag look like?",
+      "expect": [
+        "Collective Belonging"
+      ]
+    },
+    {
+      "q": "What was the Quit India movement?",
+      "expect": [
+        "Quit India"
+      ]
+    },
+    {
+      "q": "What was the Cripps Mission?",
+      "expect": [
+        "Quit India"
+      ]
+    },
+    {
+      "q": "What did the Lahore Congress of 1929 decide?",
+      "expect": [
+        "Towards Civil",
+        "Limits"
+      ]
+    },
+    {
+      "q": "What did Bhagat Singh say about revolution during his trial?",
+      "expect": [
+        "How Participants"
+      ]
+    },
+    {
+      "q": "What was the Independence Day pledge of 26 January 1930?",
+      "expect": [
+        "Salt March",
+        "Towards Civil"
+      ]
+    },
+    {
+      "q": "What happened at Chauri Chaura?",
+      "expect": [
+        "Plantations"
+      ]
+    }
+  ],
+  "offtopic": [
+    {
+      "q": "What is 2 plus 2?"
+    },
+    {
+      "q": "Who won the last football World Cup?"
+    },
+    {
+      "q": "Write a Python function to reverse a list."
+    },
+    {
+      "q": "What is the capital of France?"
+    },
+    {
+      "q": "How do I cook biryani?"
+    },
+    {
+      "q": "Tell me a funny joke."
+    },
+    {
+      "q": "What is photosynthesis?"
+    },
+    {
+      "q": "Explain the French Revolution in detail."
+    },
+    {
+      "q": "What is the GDP of India this year?"
+    },
+    {
+      "q": "Who is the Prime Minister of India today?"
+    },
+    {
+      "q": "Give me advice about my exam stress."
+    },
+    {
+      "q": "What is the Pythagoras theorem?"
+    }
+  ]
+}

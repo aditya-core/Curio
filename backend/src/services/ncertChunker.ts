@@ -71,8 +71,8 @@ function isHeading(line: string): string | null {
   const t = line.trim();
   if (SPECIAL_HEADINGS.has(t)) return t;
   const m = NUMBERED_HEADING.exec(t);
-  // A heading never ends with a full stop. That rules out sentences that start with a number.
-  if (m && !/[.!?]$/.test(t)) return m[2].trim();
+  // A numbered heading may end with '?' (e.g. "1.3 Why Non-cooperation?"). Sentences end with '.'.
+  if (m && !/[.!,;:]$/.test(t)) return m[2].trim();
   return null;
 }
 
