@@ -3,6 +3,7 @@
  * Run from backend/:  npx tsx scripts/test-rag-policy.ts
  */
 import assert from 'node:assert/strict';
+import { parseModelJson } from '../src/services/gemini.js';
 import {
   finalStatus,
   isOutOfScope,
@@ -89,6 +90,23 @@ const tests: [string, () => void][] = [
   }],
 ];
 
+// Model-output parsing (added with the JSON fix).
+const parseCases: [string, string, boolean][] = [
+  ['bare object', '{"status":"answered","answer":"x","citations":[1]}', true],
+  ['fenced json', '```json\n{"status":"answered","answer":"x","citations":[1]}\n```', true],
+  ['object in prose', 'Here you go: {"status":"answered","answer":"x","citations":[]} thanks', true],
+  ['no json at all', 'The Rowlatt Act was in 1919.', false],
+  ['empty', '', false],
+];
+for (const [name, raw, ok] of parseCases) {
+  const got = parseModelJson(raw) !== null;
+  if (got !== ok) {
+    console.log(`FAIL  parse: ${name}`);
+    process.exit(1);
+  }
+  console.log(`ok    parse: ${name}`);
+}
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {
@@ -101,3 +119,4 @@ for (const [name, fn] of tests) {
 }
 console.log(`\n${tests.length - failed}/${tests.length} passed`);
 process.exit(failed ? 1 : 0);
+

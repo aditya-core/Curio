@@ -62,6 +62,29 @@ export interface PassageForPrompt {
   content: string;
 }
 
+/**
+ * Pull a JSON object out of a model reply. Accepts a bare object, a ```json fenced block,
+ * or an object buried in prose. Returns null when no object parses.
+ */
+export function parseModelJson(raw: string): { status?: unknown; answer?: unknown; citations?: unknown } | null {
+  if (!raw) return null;
+  const candidates: string[] = [raw.trim()];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+  if (fence) candidates.push(fence[1].trim());
+  const first = raw.indexOf('{');
+  const last = raw.lastIndexOf('}');
+  if (first !== -1 && last > first) candidates.push(raw.slice(first, last + 1));
+  for (const c of candidates) {
+    try {
+      const v = JSON.parse(c);
+      if (v && typeof v === 'object' && !Array.isArray(v)) return v as { status?: unknown; answer?: unknown; citations?: unknown };
+    } catch {
+      // try the next candidate
+    }
+  }
+  return null;
+}
+
 export interface GroundedReply {
   status: 'answered' | 'insufficient_context' | 'clarification_required' | 'off_topic';
   answer: string;
@@ -89,17 +112,21 @@ export async function generateGroundedReply(
     ? `${GROUNDED_INSTRUCTION}\n\nAbout this student (use naturally where it genuinely helps — never mention that you have this information):\n${personalisation}`
     : GROUNDED_INSTRUCTION;
 
-  const result = await ai.models.generateContent({
-    model: CHAT_MODEL,
-    contents,
-    config: { systemInstruction, temperature: 0.2, responseMimeType: 'application/json' },
-  });
-  const raw = result.text?.trim() ?? '';
-  if (!raw) throw new Error(`Model ${CHAT_MODEL} returned an empty response`);
-  let parsed: { status?: unknown; answer?: unknown; citations?: unknown };
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
+  // The model sometimes wraps JSON in prose or code fences. Parse tolerantly, retry once,
+  // and never show the student an unparsed reply.
+  let parsed: { status?: unknown; answer?: unknown; citations?: unknown } | null = null;
+  let lastRaw = '';
+  for (let attempt = 1; attempt <= 2 && !parsed; attempt++) {
+    const result = await ai.models.generateContent({
+      model: CHAT_MODEL,
+      contents,
+      config: { systemInstruction, temperature: 0.2, responseMimeType: 'application/json' },
+    });
+    lastRaw = result.text?.trim() ?? '';
+    parsed = parseModelJson(lastRaw);
+  }
+  if (!parsed) {
+    console.error('Model reply was not JSON. First 200 chars:', lastRaw.slice(0, 200).replace(/\s+/g, ' '));
     throw new Error(`Model ${CHAT_MODEL} returned a non-JSON response`);
   }
   return {
